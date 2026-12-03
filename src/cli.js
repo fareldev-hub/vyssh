@@ -52,10 +52,10 @@ const PILL_BG = {
 const LEVEL_KINDS = ["ok", "warn", "bad"];
 const LEVEL_COLORS = [C.ok, C.yellow, C.red];
 
-const GRADIENT_START = [203, 190, 255];
-const GRADIENT_END = [139, 92, 246];
-const LOGO_TOP = [206, 194, 255];
-const LOGO_BOTTOM = [150, 112, 246];
+const GRADIENT_START = [192, 192, 192];    // silver
+const GRADIENT_END = [128, 128, 128];     // dark gray
+const LOGO_TOP = [192, 192, 192];         // silver
+const LOGO_BOTTOM = [128, 128, 128];      // dark gray
 
 const LOGO_W = 22;
 const LOGO_H = 28;

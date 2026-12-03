@@ -1,4 +1,7 @@
 {
+  "pkg": {
+    "icon": "public/favicon.ico"
+  },
   "name": "vyssh",
   "version": "1.0.0",
   "description": "VySSH - Express server to keep the SSH connection online",
@@ -32,5 +35,14 @@
     "multer": "^1.4.5-lts.1",
     "ssh2": "^1.16.0",
     "ws": "^8.18.0"
-  }
+  },
+  "directories": {
+    "test": "test"
+  },
+  "devDependencies": {
+    "pkg": "^5.8.0",
+    "png-to-ico": "^3.0.2"
+  },
+  "keywords": [],
+  "type": "commonjs"
 }
