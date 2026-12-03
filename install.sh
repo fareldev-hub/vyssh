@@ -1,46 +1,22 @@
 #!/usr/bin/env bash
-#
-# VySSH installer
-#
-# Usage:
-#   curl -fsSL https://raw.githubusercontent.com/fareldev-hub/vyssh/main/install.sh | bash
-#
-# Optional variables:
-#   INSTALL_DIR=/path/to/install      install location (default: ~/.vyssh)
-#   BIN_DIR=/path/bin                location of the vyssh command symlink
-#   PORT=3000                        dashboard port
-#   BRANCH=main                      GitHub branch to download
-#   REPO_URL=https://...tar.gz       override the tarball URL
-#   VYSSH_SKIP_START=1               install only, never ask to start the server
-#   VYSSH_FORCE=1                    force reinstall without confirmation
-#
-# By default the installer asks "Start VySSH now and open the monitor? [y/N]"
-# before launching anything. Answer Y to run `vyssh` in the foreground (server
-# + fullscreen monitor), N to install without starting.
-#
-# Requirements: Node.js LTS >= 22 (v24 LTS recommended), npm, tar, curl/wget.
-# Platform : Linux (including WSL). Native Windows is not yet supported.
-#
-set -euo pipefail
 
+set -Eeuo pipefail
+
+APP_NAME="vyssh"
 REPO_OWNER="${REPO_OWNER:-fareldev-hub}"
 REPO_NAME="${REPO_NAME:-vyssh}"
 BRANCH="${BRANCH:-main}"
 REPO_URL="${REPO_URL:-https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/refs/heads/${BRANCH}.tar.gz}"
 
-APP_NAME="vyssh"
-INSTALL_DIR="${INSTALL_DIR:-$HOME/.${APP_NAME}}"
+INSTALL_DIR="${INSTALL_DIR:-$HOME/.vyssh}"
 BIN_DIR="${BIN_DIR:-}"
+PORT="${PORT:-3000}"
 MIN_NODE_MAJOR=22
 RECOMMENDED_NODE_MAJOR=24
-PORT="${PORT:-3000}"
 SKIP_START="${VYSSH_SKIP_START:-0}"
 FORCE="${VYSSH_FORCE:-0}"
 
-# Absolute path of the registered `vyssh` command (set by link_cli).
 CLI_BIN=""
-# 1 when the user agreed to start and the monitor already ran.
-STARTED=0
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -48,200 +24,201 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-log()   { printf "%b[INFO]%b  %s\n" "$GREEN" "$NC" "$*"; }
-warn()  { printf "%b[WARN]%b  %s\n" "$YELLOW" "$NC" "$*"; }
-err()   { printf "%b[ERR] %b  %s\n" "$RED" "$NC" "$*" >&2; }
-step()  { printf "%b==>%b %s\n" "$BLUE" "$NC" "$*"; }
+log() {
+    printf "%b[INFO]%b %s\n" "$GREEN" "$NC" "$*"
+}
+
+warn() {
+    printf "%b[WARN]%b %s\n" "$YELLOW" "$NC" "$*"
+}
+
+err() {
+    printf "%b[ERROR]%b %s\n" "$RED" "$NC" "$*" >&2
+}
+
+step() {
+    printf "\n%b==>%b %s\n" "$BLUE" "$NC" "$*"
+}
 
 have_cmd() {
-  command -v "$1" >/dev/null 2>&1
+    command -v "$1" >/dev/null 2>&1
 }
 
 require_cmd() {
-  if ! have_cmd "$1"; then
-    err "Command '$1' not found. Please install it first."
-    exit 1
-  fi
+    if ! have_cmd "$1"; then
+        err "Command '$1' tidak ditemukan."
+        exit 1
+    fi
 }
 
 detect_os() {
-  case "$(uname -s)" in
-    Linux*)     OS=linux ;;
-    Darwin*)    OS=macos ;;
-    CYGWIN*|MINGW*|MSYS*) OS=windows ;;
-    *)          OS=unknown ;;
-  esac
+    case "$(uname -s)" in
+        Linux*)
+            OS="linux"
+            ;;
+        Darwin*)
+            OS="macos"
+            ;;
+        CYGWIN*|MINGW*|MSYS*)
+            OS="windows"
+            ;;
+        *)
+            OS="unknown"
+            ;;
+    esac
 
-  if [ "$OS" = "linux" ] && grep -qi microsoft /proc/version 2>/dev/null; then
-    OS=wsl
-  fi
+    if [ "$OS" = "linux" ] && grep -qi microsoft /proc/version 2>/dev/null; then
+        OS="wsl"
+    fi
 
-  log "Detected system: $OS"
+    log "Platform: $OS"
 
-  case "$OS" in
-    linux)
-      log "Linux platform is supported."
-      ;;
-    wsl)
-      log "WSL detected and supported."
-      ;;
-    macos)
-      warn "macOS is not yet officially supported/tested. The installer may run,"
-      warn "but for stable results use Linux (VPS) or WSL."
-      ;;
-    windows)
-      warn "Native Windows is NOT yet supported. Use WSL (Ubuntu) so the installer works normally."
-      ;;
-    *)
-      warn "Unrecognized system. VySSH only officially supports Linux (and WSL)."
-      ;;
-  esac
+    case "$OS" in
+        linux|wsl)
+            log "Platform didukung."
+            ;;
+        macos)
+            warn "macOS belum diuji secara resmi."
+            ;;
+        windows)
+            err "Windows native tidak didukung. Gunakan WSL."
+            exit 1
+            ;;
+        *)
+            err "Platform tidak dikenali. Gunakan Linux atau WSL."
+            exit 1
+            ;;
+    esac
 }
 
 check_node() {
-  if ! have_cmd node; then
-    err "Node.js is not installed. Install Node.js LTS (v${RECOMMENDED_NODE_MAJOR} or newer recommended) then run the installer again."
-    err "Example for Debian/Ubuntu:"
-    err "  curl -fsSL https://deb.nodesource.com/setup_${RECOMMENDED_NODE_MAJOR}.x | sudo -E bash -"
-    err "  sudo apt-get install -y nodejs"
-    exit 1
-  fi
+    if ! have_cmd node; then
+        err "Node.js belum terpasang."
+        printf "Install Node.js terlebih dahulu:\n"
+        printf "curl -fsSL https://deb.nodesource.com/setup_%s.x | sudo -E bash -\n" "$RECOMMENDED_NODE_MAJOR"
+        printf "sudo apt-get install -y nodejs\n"
+        exit 1
+    fi
 
-  local node_version node_major
-  node_version=$(node -v | sed 's/^v//')
-  node_major=$(echo "$node_version" | cut -d. -f1)
+    local version
+    local major
 
-  if ! [[ "$node_major" =~ ^[0-9]+$ ]]; then
-    err "Could not detect the Node.js version ($node_version)."
-    exit 1
-  fi
+    version="$(node -v | sed 's/^v//')"
+    major="${version%%.*}"
 
-  # Only accept LTS (even major) >= MIN_NODE_MAJOR.
-  # Odd releases like v23/v25 are already EOL and no longer receive security patches.
-  if [ "$node_major" -lt "$MIN_NODE_MAJOR" ] || [ $((node_major % 2)) -ne 0 ]; then
-    err "Node.js v$node_version is not supported."
-    err "Use an even-numbered Node.js LTS v${MIN_NODE_MAJOR}+ (v${RECOMMENDED_NODE_MAJOR} LTS recommended)."
-    err "Example for Debian/Ubuntu:"
-    err "  curl -fsSL https://deb.nodesource.com/setup_${RECOMMENDED_NODE_MAJOR}.x | sudo -E bash -"
-    err "  sudo apt-get install -y nodejs"
-    exit 1
-  fi
+    if ! [[ "$major" =~ ^[0-9]+$ ]]; then
+        err "Versi Node.js tidak dapat dikenali."
+        exit 1
+    fi
 
-  if ! have_cmd npm; then
-    err "npm not found. Install npm first."
-    exit 1
-  fi
+    if [ "$major" -lt "$MIN_NODE_MAJOR" ] || [ $((major % 2)) -ne 0 ]; then
+        err "Node.js v$version tidak didukung."
+        err "Gunakan Node.js LTS v${MIN_NODE_MAJOR} atau lebih baru."
+        printf "curl -fsSL https://deb.nodesource.com/setup_%s.x | sudo -E bash -\n" "$RECOMMENDED_NODE_MAJOR"
+        printf "sudo apt-get install -y nodejs\n"
+        exit 1
+    fi
 
-  log "Node.js v$node_version & npm $(npm -v) OK"
+    require_cmd npm
+
+    log "Node.js v$version"
+    log "npm $(npm -v)"
 }
 
 download_file() {
-  local url="$1"
-  local dest="$2"
+    local url="$1"
+    local destination="$2"
 
-  if have_cmd curl; then
-    curl -fsSL "$url" -o "$dest"
-  elif have_cmd wget; then
-    wget -qO "$dest" "$url"
-  else
-    err "curl or wget is required to download the project."
-    exit 1
-  fi
+    if have_cmd curl; then
+        curl -fsSL "$url" -o "$destination"
+    elif have_cmd wget; then
+        wget -qO "$destination" "$url"
+    else
+        err "curl atau wget diperlukan."
+        exit 1
+    fi
 }
 
 download_project() {
-  step "Downloading the project from $REPO_URL ..."
+    step "Mengunduh VySSH"
 
-  local backup_config=""
-  if [ -d "$INSTALL_DIR" ]; then
-    if [ -f "$INSTALL_DIR/config.json" ]; then
-      backup_config=$(mktemp)
-      cp "$INSTALL_DIR/config.json" "$backup_config"
-      log "Old config backed up temporarily."
+    local backup_config=""
+    local temp_dir
+
+    if [ -d "$INSTALL_DIR" ]; then
+        if [ "$FORCE" != "1" ] && [ -t 0 ] && [ -r /dev/tty ]; then
+            local confirm=""
+            read -r -p "Direktori sudah ada. Instal ulang? [y/N] " confirm </dev/tty || true
+
+            if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+                err "Instalasi dibatalkan."
+                exit 1
+            fi
+        elif [ "$FORCE" != "1" ]; then
+            warn "Direktori sudah ada. File project akan diperbarui."
+        fi
+
+        if [ -f "$INSTALL_DIR/config.json" ]; then
+            backup_config="$(mktemp)"
+            cp "$INSTALL_DIR/config.json" "$backup_config"
+        fi
     fi
 
-    if [ "$FORCE" = "1" ]; then
-      warn "Directory $INSTALL_DIR will be replaced (VYSSH_FORCE=1)."
-    elif [ -t 0 ]; then
-      read -rp "Directory $INSTALL_DIR already exists. Delete and reinstall? [y/N] " confirm || confirm=""
-      if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
-        err "Installation cancelled."
-        exit 1
-      fi
-    else
-      warn "Directory $INSTALL_DIR already exists. Updating project files (config is preserved)."
+    temp_dir="$(mktemp -d)"
+
+    download_file "$REPO_URL" "$temp_dir/project.tar.gz"
+
+    tar -xzf "$temp_dir/project.tar.gz" --strip-components=1 -C "$temp_dir"
+
+    rm -f "$temp_dir/project.tar.gz"
+
+    rm -rf "$INSTALL_DIR"
+    mkdir -p "$(dirname "$INSTALL_DIR")"
+    mv "$temp_dir" "$INSTALL_DIR"
+
+    if [ -n "$backup_config" ] && [ -f "$backup_config" ]; then
+        if [ ! -f "$INSTALL_DIR/config.json" ]; then
+            cp "$backup_config" "$INSTALL_DIR/config.json"
+            chmod 600 "$INSTALL_DIR/config.json"
+        fi
+
+        rm -f "$backup_config"
+        log "Konfigurasi lama berhasil dipertahankan."
     fi
-  fi
 
-  local tmp_dir
-  tmp_dir=$(mktemp -d)
-  download_file "$REPO_URL" "$tmp_dir/repo.tar.gz"
-  tar -xzf "$tmp_dir/repo.tar.gz" --strip-components=1 -C "$tmp_dir"
-  rm -f "$tmp_dir/repo.tar.gz"
-
-  rm -rf "$INSTALL_DIR"
-  mv "$tmp_dir" "$INSTALL_DIR"
-
-  if [ -n "$backup_config" ] && [ -f "$backup_config" ]; then
-    if [ -f "$INSTALL_DIR/config.json" ]; then
-      warn "config.json already exists, not overwritten."
-    else
-      cp "$backup_config" "$INSTALL_DIR/config.json"
-      chmod 600 "$INSTALL_DIR/config.json"
-      log "Old config restored."
-    fi
-    rm -f "$backup_config"
-  fi
-
-  log "Project downloaded to $INSTALL_DIR"
+    log "Project berhasil diunduh."
 }
 
-install_deps() {
-  step "Installing npm dependencies ..."
-  (
-    cd "$INSTALL_DIR"
-    npm install --omit=dev --no-audit --no-fund
-  )
-  log "Dependencies installed."
-}
+install_dependencies() {
+    step "Menginstal dependencies"
 
-config_port() {
-  local fallback="$1"
-  if [ -f "$INSTALL_DIR/config.json" ]; then
-    node -e '
-      const fs = require("fs");
-      try {
-        const cfg = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-        const port = Number(cfg.PORT);
-        process.stdout.write(String(port >= 1 && port <= 65535 ? port : (process.argv[2] || 3000)));
-      } catch (_) {
-        process.stdout.write(String(process.argv[2] || 3000));
-      }
-    ' "$INSTALL_DIR/config.json" "$fallback" 2>/dev/null || printf '%s' "$fallback"
-  else
-    printf '%s' "$fallback"
-  fi
+    (
+        cd "$INSTALL_DIR"
+        npm install --omit=dev --no-audit --no-fund
+    )
+
+    log "Dependencies berhasil diinstal."
 }
 
 setup_config() {
-  step "Setting up SSH configuration (config.json) ..."
+    step "Menyiapkan konfigurasi"
 
-  local config_file="$INSTALL_DIR/config.json"
-  if [ -f "$config_file" ]; then
-    warn "config.json file already exists, not overwritten."
-    chmod 600 "$config_file" 2>/dev/null || true
-    return
-  fi
+    local config_file="$INSTALL_DIR/config.json"
+    local config_port="$PORT"
 
-  local config_port_value="$PORT"
-  if ! [[ "$config_port_value" =~ ^[0-9]+$ ]] || [ "$config_port_value" -lt 1 ] || [ "$config_port_value" -gt 65535 ]; then
-    warn "Invalid PORT, using 3000."
-    config_port_value=3000
-  fi
+    if [ -f "$config_file" ]; then
+        chmod 600 "$config_file" 2>/dev/null || true
+        log "Konfigurasi sebelumnya dipertahankan."
+        return
+    fi
 
-  cat > "$config_file" <<EOF
+    if ! [[ "$config_port" =~ ^[0-9]+$ ]] || [ "$config_port" -lt 1 ] || [ "$config_port" -gt 65535 ]; then
+        config_port=3000
+    fi
+
+    cat > "$config_file" <<EOF
 {
-  "PORT": ${config_port_value},
+  "PORT": ${config_port},
   "SSH_HOST": "ssh.instabox.sh",
   "SSH_PORT": 2222,
   "SSH_USERNAME": "TOKEN_ANDA",
@@ -256,166 +233,163 @@ setup_config() {
 }
 EOF
 
-  chmod 600 "$config_file"
-  log "config.json file created at $config_file"
-  warn "Edit that file to match your SSH credentials."
-  warn "Fill in ADMIN_API_KEY to enable authentication for sensitive endpoints."
+    chmod 600 "$config_file"
+
+    log "Konfigurasi berhasil dibuat."
 }
 
-link_cli() {
-  step "Registering global command: $APP_NAME ..."
+register_command() {
+    step "Mendaftarkan command vyssh"
 
-  local cli_src="$INSTALL_DIR/src/cli.js"
-  if [ ! -f "$cli_src" ]; then
-    warn "CLI not found at $cli_src, skipping command registration."
-    return
-  fi
-  chmod +x "$cli_src"
+    local cli_source="$INSTALL_DIR/src/cli.js"
 
-  local bin_dir
-  if [ -n "$BIN_DIR" ]; then
-    bin_dir="$BIN_DIR"
-    mkdir -p "$bin_dir"
-  elif [ -w /usr/local/bin ] 2>/dev/null; then
-    bin_dir="/usr/local/bin"
-  else
-    bin_dir="$HOME/.local/bin"
-    mkdir -p "$bin_dir"
-  fi
+    if [ ! -f "$cli_source" ]; then
+        err "File CLI tidak ditemukan: $cli_source"
+        exit 1
+    fi
 
-  ln -sf "$cli_src" "$bin_dir/$APP_NAME"
-  CLI_BIN="$bin_dir/$APP_NAME"
+    chmod +x "$cli_source"
 
-  case ":$PATH:" in
-    *":$bin_dir:"*) ;;
-    *)
-      local rc=""
-      case "${SHELL:-}" in
-        */zsh) rc="$HOME/.zshrc" ;;
-        *)     rc="$HOME/.bashrc" ;;
-      esac
-      [ -n "$rc" ] || rc="$HOME/.profile"
-      touch "$rc" 2>/dev/null || true
+    if [ -n "$BIN_DIR" ]; then
+        mkdir -p "$BIN_DIR"
+    elif [ -w /usr/local/bin ] 2>/dev/null; then
+        BIN_DIR="/usr/local/bin"
+    else
+        BIN_DIR="$HOME/.local/bin"
+        mkdir -p "$BIN_DIR"
+    fi
 
-      if [ -f "$rc" ] && ! grep -qF "$bin_dir" "$rc"; then
+    CLI_BIN="$BIN_DIR/$APP_NAME"
+
+    ln -sf "$cli_source" "$CLI_BIN"
+
+    export PATH="$BIN_DIR:$PATH"
+
+    case ":$PATH:" in
+        *":$BIN_DIR:"*)
+            ;;
+        *)
+            export PATH="$BIN_DIR:$PATH"
+            ;;
+    esac
+
+    local shell_config=""
+
+    case "${SHELL:-}" in
+        */zsh)
+            shell_config="$HOME/.zshrc"
+            ;;
+        *)
+            shell_config="$HOME/.bashrc"
+            ;;
+    esac
+
+    if [ -n "$BIN_DIR" ] && ! grep -qF "$BIN_DIR" "$shell_config" 2>/dev/null; then
         {
-          printf '\n# Added by %s installer\n' "$APP_NAME"
-          printf 'export PATH="%s:$PATH"\n' "$bin_dir"
-        } >> "$rc"
-        warn "PATH added to $rc."
-        warn "Run 'source $rc' or open a new terminal."
-      else
-        warn "$bin_dir is not yet in PATH. Add it manually:"
-        warn "  export PATH=\"$bin_dir:\$PATH\""
-      fi
-      ;;
-  esac
+            printf '\nexport PATH="%s:$PATH"\n' "$BIN_DIR"
+        } >> "$shell_config"
+    fi
 
-  if have_cmd "$APP_NAME"; then
-    log "Command '$APP_NAME' ready to use: $(command -v "$APP_NAME")"
-  else
-    log "Command '$APP_NAME' installed at $bin_dir/$APP_NAME"
-    warn "Open a new terminal or run 'source ~/.bashrc' so the command is recognized."
-  fi
+    log "Command vyssh berhasil didaftarkan."
 }
 
-# The fullscreen monitor needs an interactive terminal, and a piped install
-# (curl ... | bash) has no terminal to answer the question either.
-is_interactive() {
-  [ -t 0 ] && [ -t 1 ]
+get_config_port() {
+    local fallback="$PORT"
+
+    if [ -f "$INSTALL_DIR/config.json" ]; then
+        node -e '
+            const fs = require("fs");
+            try {
+                const config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                const port = Number(config.PORT);
+                process.stdout.write(String(port >= 1 && port <= 65535 ? port : process.argv[2]));
+            } catch {
+                process.stdout.write(process.argv[2]);
+            }
+        ' "$INSTALL_DIR/config.json" "$fallback" 2>/dev/null || printf '%s' "$fallback"
+    else
+        printf '%s' "$fallback"
+    fi
 }
 
-# Run the `vyssh` command in the foreground so the fullscreen monitor opens.
-# Prefers the registered command, falls back to node for safety.
+print_summary() {
+    local actual_port
+    actual_port="$(get_config_port)"
+
+    printf "\n"
+    printf "%b========================================%b\n" "$GREEN" "$NC"
+    printf "%b       VYSSH INSTALLATION COMPLETE      %b\n" "$GREEN" "$NC"
+    printf "%b========================================%b\n" "$GREEN" "$NC"
+
+    printf "\n"
+    log "Install directory : $INSTALL_DIR"
+    log "Config file       : $INSTALL_DIR/config.json"
+    log "Dashboard         : http://localhost:$actual_port"
+    log "Health endpoint   : http://localhost:$actual_port/health"
+    log "Command           : vyssh"
+
+    printf "\n"
+    warn "Pastikan konfigurasi SSH sudah disesuaikan:"
+    printf "nano %s/config.json\n" "$INSTALL_DIR"
+    printf "\n"
+}
+
 run_vyssh() {
-  vyssh
+    if [ -n "$CLI_BIN" ] && [ -x "$CLI_BIN" ]; then
+        "$CLI_BIN"
+    elif have_cmd vyssh; then
+        vyssh
+    else
+        err "Command vyssh tidak ditemukan."
+        err "Buka terminal baru lalu jalankan: vyssh"
+        return 1
+    fi
 }
 
-start_app() {
-  STARTED=0
+confirm_run() {
+    if [ "$SKIP_START" = "1" ]; then
+        warn "Menjalankan VySSH dilewati."
+        return 0
+    fi
 
-  if [ "$SKIP_START" = "1" ]; then
-    warn "Start skipped (VYSSH_SKIP_START=1)."
-    return 0
-  fi
+    if [ ! -r /dev/tty ] || [ ! -t 1 ]; then
+        warn "Terminal interaktif tidak tersedia."
+        log "Jalankan VySSH secara manual dengan command: vyssh"
+        return 0
+    fi
 
-  if ! is_interactive; then
-    warn "Non-interactive session, the server was not started."
-    return 0
-  fi
+    local answer=""
 
-  echo
-  read -rp "Start VySSH now and open the monitor? [y/N] " confirm || confirm=""
-  if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
-    warn "Not starting the server."
-    return 0
-  fi
+    printf "\n"
+    read -r -p "Instalasi selesai. Jalankan VySSH sekarang? [y/N] " answer </dev/tty || true
 
-  step "Starting $APP_NAME (press Ctrl+C to close the monitor) ..."
-  local rc=0
-  run_vyssh || rc=$?
-
-  if [ "$rc" -eq 0 ]; then
-    STARTED=1
-    log "Monitor closed. The server keeps running in the background."
-  else
-    warn "The monitor exited with a non-zero status ($rc)."
-    warn "Start it again with: $APP_NAME"
-  fi
-}
-
-print_next_steps() {
-  local actual_port
-  actual_port=$(config_port "$PORT")
-
-  echo
-  step "Installation complete"
-  log "Install location : $INSTALL_DIR"
-  log "Config file      : $INSTALL_DIR/config.json"
-  log "Dashboard        : http://localhost:${actual_port}"
-  log "Health endpoint  : http://localhost:${actual_port}/health"
-  echo
-  warn "Edit config.json to match your SSH credentials:"
-  warn "  nano $INSTALL_DIR/config.json"
-  echo
-
-  if [ "$STARTED" = "1" ]; then
-    warn "The monitor was closed, but the server is still running in the background."
-    warn "After editing the config, restart the server for the changes to take effect:"
-    warn "  vyssh restart"
-  else
-    warn "After editing the config, start the server and open the monitor:"
-    warn "  vyssh"
-    warn "Or start it in the background without the monitor:"
-    warn "  vyssh start -b"
-  fi
-
-  echo
-  log "CLI commands:"
-  log "  vyssh            # start the server and open the monitor"
-  log "  vyssh start      # run in the foreground"
-  log "  vyssh start -b   # run in the background"
-  log "  vyssh stop       # stop the background server"
-  log "  vyssh help       # list commands"
+    if [[ "$answer" =~ ^[Yy]$ ]]; then
+        printf "\n"
+        step "Menjalankan vyssh"
+        run_vyssh
+    else
+        log "VySSH berhasil diinstal."
+        log "Jalankan kapan saja dengan command: vyssh"
+    fi
 }
 
 main() {
-  step "Starting VySSH installation ..."
+    step "Memulai instalasi VySSH"
 
-  if [ -z "$INSTALL_DIR" ] || [ "$INSTALL_DIR" = "/" ] || [ "$INSTALL_DIR" = "$HOME" ]; then
-    err "Invalid INSTALL_DIR: '$INSTALL_DIR'"
-    exit 1
-  fi
+    if [ -z "$INSTALL_DIR" ] || [ "$INSTALL_DIR" = "/" ] || [ "$INSTALL_DIR" = "$HOME" ]; then
+        err "INSTALL_DIR tidak valid."
+        exit 1
+    fi
 
-  detect_os
-  require_cmd tar
-  check_node
-  download_project
-  install_deps
-  setup_config
-  link_cli
-  start_app
-  print_next_steps
+    detect_os
+    require_cmd tar
+    check_node
+    download_project
+    install_dependencies
+    setup_config
+    register_command
+    print_summary
+    confirm_run
 }
 
 main "$@"
