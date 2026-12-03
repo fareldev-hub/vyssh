@@ -11,8 +11,12 @@
 #   PORT=3000                        dashboard port
 #   BRANCH=main                      GitHub branch to download
 #   REPO_URL=https://...tar.gz       override the tarball URL
-#   VYSSH_SKIP_START=1               only install, do not start the server
+#   VYSSH_SKIP_START=1               install only, never ask to start the server
 #   VYSSH_FORCE=1                    force reinstall without confirmation
+#
+# By default the installer asks "Start VySSH now and open the monitor? [y/N]"
+# before launching anything. Answer Y to run `vyssh` in the foreground (server
+# + fullscreen monitor), N to install without starting.
 #
 # Requirements: Node.js LTS >= 22 (v24 LTS recommended), npm, tar, curl/wget.
 # Platform : Linux (including WSL). Native Windows is not yet supported.
@@ -32,6 +36,11 @@ RECOMMENDED_NODE_MAJOR=24
 PORT="${PORT:-3000}"
 SKIP_START="${VYSSH_SKIP_START:-0}"
 FORCE="${VYSSH_FORCE:-0}"
+
+# Absolute path of the registered `vyssh` command (set by link_cli).
+CLI_BIN=""
+# 1 when the user agreed to start and the monitor already ran.
+STARTED=0
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -275,6 +284,7 @@ link_cli() {
   fi
 
   ln -sf "$cli_src" "$bin_dir/$APP_NAME"
+  CLI_BIN="$bin_dir/$APP_NAME"
 
   case ":$PATH:" in
     *":$bin_dir:"*) ;;
@@ -309,18 +319,48 @@ link_cli() {
   fi
 }
 
+# The fullscreen monitor needs an interactive terminal, and a piped install
+# (curl ... | bash) has no terminal to answer the question either.
+is_interactive() {
+  [ -t 0 ] && [ -t 1 ]
+}
+
+# Run the `vyssh` command in the foreground so the fullscreen monitor opens.
+# Prefers the registered command, falls back to node for safety.
+run_vyssh() {
+  vyssh
+}
+
 start_app() {
+  STARTED=0
+
   if [ "$SKIP_START" = "1" ]; then
-    warn "Automatic start skipped (VYSSH_SKIP_START=1)."
-    return
+    warn "Start skipped (VYSSH_SKIP_START=1)."
+    return 0
   fi
 
-  step "Starting the $APP_NAME server in the background ..."
-  if (cd "$INSTALL_DIR" && node src/cli.js start -b); then
-    log "Server running in the background."
+  if ! is_interactive; then
+    warn "Non-interactive session, the server was not started."
+    return 0
+  fi
+
+  echo
+  read -rp "Start VySSH now and open the monitor? [y/N] " confirm || confirm=""
+  if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+    warn "Not starting the server."
+    return 0
+  fi
+
+  step "Starting $APP_NAME (press Ctrl+C to close the monitor) ..."
+  local rc=0
+  run_vyssh || rc=$?
+
+  if [ "$rc" -eq 0 ]; then
+    STARTED=1
+    log "Monitor closed. The server keeps running in the background."
   else
-    warn "Failed to start the server automatically."
-    warn "Run it manually: cd $INSTALL_DIR && node src/cli.js start -b"
+    warn "The monitor exited with a non-zero status ($rc)."
+    warn "Start it again with: $APP_NAME"
   fi
 }
 
@@ -338,16 +378,21 @@ print_next_steps() {
   warn "Edit config.json to match your SSH credentials:"
   warn "  nano $INSTALL_DIR/config.json"
   echo
-  if [ "$SKIP_START" = "1" ]; then
-    warn "After editing the config, start the server:"
-    warn "  vyssh start -b"
-  else
+
+  if [ "$STARTED" = "1" ]; then
+    warn "The monitor was closed, but the server is still running in the background."
     warn "After editing the config, restart the server for the changes to take effect:"
-    warn "  vyssh stop && vyssh start -b"
+    warn "  vyssh restart"
+  else
+    warn "After editing the config, start the server and open the monitor:"
+    warn "  vyssh"
+    warn "Or start it in the background without the monitor:"
+    warn "  vyssh start -b"
   fi
+
   echo
   log "CLI commands:"
-  log "  vyssh            # interactive menu"
+  log "  vyssh            # start the server and open the monitor"
   log "  vyssh start      # run in the foreground"
   log "  vyssh start -b   # run in the background"
   log "  vyssh stop       # stop the background server"
