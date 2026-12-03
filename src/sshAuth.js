@@ -1,6 +1,6 @@
 const fs = require("fs");
 
-// Bangun objek auth untuk ssh2 Client dari konfigurasi SSHManager.
+// Build the auth object for the ssh2 Client from the SSHManager configuration.
 function buildSshAuth(config) {
   const auth = {
     host: config.host,
@@ -31,7 +31,7 @@ function buildSshAuth(config) {
     };
   } else {
     throw new Error(
-      "Konfigurasi SSH tidak lengkap: isi SSH_PASSWORD, SSH_PRIVATE_KEY_PATH/SSH_PRIVATE_KEY, atau set SSH_NO_AUTH=true"
+      "Incomplete SSH configuration: set SSH_PASSWORD, SSH_PRIVATE_KEY_PATH/SSH_PRIVATE_KEY, or set SSH_NO_AUTH=true"
     );
   }
 

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
@@ -623,7 +623,7 @@
 <div class="app">
 <aside class="sidebar">
 <div class="logo"><i class="fa-solid fa-bolt"></i></div>
-<nav aria-label="Menu utama" class="nav-menu">
+<nav aria-label="Main menu" class="nav-menu">
 <button aria-current="page" class="tab active" data-tab="status" type="button"><i class="fa-solid fa-terminal"></i><span>Terminal</span></button>
 <button class="tab" data-tab="desktop" type="button"><i class="fa-solid fa-display"></i><span>Desktop</span></button>
 <button class="tab" data-tab="files" type="button"><i class="fa-solid fa-folder-tree"></i><span>Files</span></button>
@@ -652,12 +652,12 @@
 <div class="card-head">
 <div class="term-heading">
 <div class="card-title"><i class="fa-solid fa-terminal"></i> Terminal</div>
-<div class="term-state"><span class="dot" id="termDot"></span><span id="termStatus">Belum terhubung</span></div>
+<div class="term-state"><span class="dot" id="termDot"></span><span id="termStatus">Not connected</span></div>
 </div>
 <div class="toolbar">
-<button aria-label="Koneksikan terminal" class="btn btn-sm btn-primary" id="termConnectBtn" title="Connect" type="button"><i class="fa-solid fa-link"></i></button>
-<button aria-label="Pilih sesi terminal" class="btn btn-sm term-session-trigger" id="termSessionsBtn" title="Kelola sesi terminal" type="button"><i class="fa-solid fa-layer-group"></i></button>
-<button aria-label="Bersihkan terminal" class="btn btn-sm" id="termClearBtn" title="Clear" type="button"><i class="fa-solid fa-eraser"></i></button>
+<button aria-label="Connect terminal" class="btn btn-sm btn-primary" id="termConnectBtn" title="Connect" type="button"><i class="fa-solid fa-link"></i></button>
+<button aria-label="Choose terminal session" class="btn btn-sm term-session-trigger" id="termSessionsBtn" title="Manage terminal sessions" type="button"><i class="fa-solid fa-layer-group"></i></button>
+<button aria-label="Clear terminal" class="btn btn-sm" id="termClearBtn" title="Clear" type="button"><i class="fa-solid fa-eraser"></i></button>
 </div>
 </div>
 <div class="terminal-body">
@@ -672,7 +672,7 @@
 </div>
 <canvas class="chart" id="signalChart"></canvas>
 <div class="signal-meta">
-<span class="muted" id="signalLabel">Menunggu data...</span>
+<span class="muted" id="signalLabel">Waiting for data...</span>
 <span class="signal-value" id="signalValue">-</span>
 </div>
 </div>
@@ -715,45 +715,45 @@
 <header class="desktop-head">
 <div class="desktop-heading">
 <div class="desktop-kicker"><i class="fa-solid fa-shield-halved"></i> SSH tunnel · VNC</div>
-<h2>Desktop remote</h2>
-<p>Kontrol desktop server melalui koneksi SSH terenkripsi.</p>
+<h2>Remote desktop</h2>
+<p>Control the server desktop over an encrypted SSH connection.</p>
 </div>
-<div class="desktop-state" data-state="idle" id="vncStatus" role="status"><span class="desktop-state-dot"></span><span id="vncStatusText">Belum terhubung</span></div>
+<div class="desktop-state" data-state="idle" id="vncStatus" role="status"><span class="desktop-state-dot"></span><span id="vncStatusText">Not connected</span></div>
 </header>
 <div class="desktop-controls">
-<label class="desktop-field" for="vncPort">Port VNC<input autocomplete="off" id="vncPort" inputmode="numeric" max="65535" min="1" type="number" value="5901"/></label>
-<label class="desktop-field" for="vncPassword">Password VNC<input autocomplete="new-password" id="vncPassword" type="password" placeholder="Tidak disimpan"/></label>
+<label class="desktop-field" for="vncPort">VNC Port<input autocomplete="off" id="vncPort" inputmode="numeric" max="65535" min="1" type="number" value="5901"/></label>
+<label class="desktop-field" for="vncPassword">VNC Password<input autocomplete="new-password" id="vncPassword" type="password" placeholder="Not stored"/></label>
 <div class="desktop-actions">
-<button class="btn btn-primary" id="vncConnectBtn" type="button"><i class="fa-solid fa-plug"></i> Sambungkan</button>
-<button class="btn" disabled id="vncDisconnectBtn" type="button"><i class="fa-solid fa-circle-stop"></i> Putuskan</button>
+<button class="btn btn-primary" id="vncConnectBtn" type="button"><i class="fa-solid fa-plug"></i> Connect</button>
+<button class="btn" disabled id="vncDisconnectBtn" type="button"><i class="fa-solid fa-circle-stop"></i> Disconnect</button>
 <button aria-label="Fullscreen desktop" class="btn btn-icon" disabled id="vncFullscreenBtn" title="Fullscreen" type="button"><i class="fa-solid fa-expand"></i></button>
 </div>
 </div>
 <div class="desktop-viewport" id="vncViewport">
 <div class="desktop-placeholder" id="vncPlaceholder">
 <span class="desktop-placeholder-icon"><i class="fa-solid fa-display"></i></span>
-<h3>Desktop siap disambungkan</h3>
-<p>Pastikan desktop grafis dan server VNC aktif di mesin remote pada port yang dipilih.</p>
+<h3>Desktop ready to connect</h3>
+<p>Make sure a graphical desktop and a VNC server are running on the remote machine on the selected port.</p>
 </div>
 <div class="desktop-screen hidden" id="vncScreen"></div>
 </div>
-<div class="desktop-footer"><span id="vncDesktopName">VNC diteruskan melalui SSH ke 127.0.0.1:5901.</span><span>Password hanya digunakan selama sesi ini.</span></div>
+<div class="desktop-footer"><span id="vncDesktopName">VNC is forwarded over SSH to 127.0.0.1:5901.</span><span>The password is only used for this session.</span></div>
 </div>
 </section>
 <section class="panel" id="panel-files">
 <div class="pathbar">
 <input aria-label="Path remote" autocapitalize="off" class="input" id="pathInput" placeholder="/path/remote" spellcheck="false" type="text" value="."/>
-<button class="btn btn-primary" id="goBtn" type="button"><i class="fa-solid fa-arrow-right"></i> Buka</button>
-<button class="btn" id="upBtn" type="button"><i class="fa-solid fa-arrow-up"></i> Naik</button>
+<button class="btn btn-primary" id="goBtn" type="button"><i class="fa-solid fa-arrow-right"></i> Go</button>
+<button class="btn" id="upBtn" type="button"><i class="fa-solid fa-arrow-up"></i> Up</button>
 <button aria-label="Refresh" class="btn btn-icon" id="refreshFilesBtn" title="Refresh" type="button"><i class="fa-solid fa-arrows-rotate"></i></button>
 </div>
 <div class="toolbar">
-<button class="btn" id="mkdirBtn" type="button"><i class="fa-solid fa-folder-plus"></i> Folder Baru</button>
+<button class="btn" id="mkdirBtn" type="button"><i class="fa-solid fa-folder-plus"></i> New Folder</button>
 <label class="btn"><i class="fa-solid fa-upload"></i> <span id="uploadLabel">Upload</span><input class="hidden" id="uploadInput" type="file"/></label>
 </div>
 <div class="fm-wrap">
 <div class="fm-grid" id="filesBody">
-<div class="fm-empty">Memuat...</div>
+<div class="fm-empty">Loading...</div>
 </div>
 </div>
 <div class="fm-actionbar hidden" id="fmActionBar">
@@ -763,7 +763,7 @@
 <a class="btn btn-sm hidden" download="" href="#" id="fmDownloadBtn"><i class="fa-solid fa-download"></i> Download</a>
 <button class="btn btn-sm" id="fmMoveBtn" type="button"><i class="fa-solid fa-arrow-right-arrow-left"></i> Move</button>
 <button class="btn btn-sm" id="fmRenameBtn" type="button"><i class="fa-solid fa-pen"></i> Rename</button>
-<button class="btn btn-sm btn-danger" id="fmDeleteBtn" type="button"><i class="fa-solid fa-trash"></i> Hapus</button>
+<button class="btn btn-sm btn-danger" id="fmDeleteBtn" type="button"><i class="fa-solid fa-trash"></i> Delete</button>
 </div>
 </div>
 </section>
@@ -772,9 +772,9 @@
 <div class="ports-summary">
 <div class="ports-search">
 <i class="fa-solid fa-magnifying-glass"></i>
-<input aria-label="Cari berdasarkan port" autocomplete="off" class="input" id="portsSearch" inputmode="numeric" placeholder="Cari port..." type="search"/>
+<input aria-label="Search by port" autocomplete="off" class="input" id="portsSearch" inputmode="numeric" placeholder="Search port..." type="search"/>
 </div>
-<span class="ports-status" id="portsStatus" role="status">Siap</span>
+<span class="ports-status" id="portsStatus" role="status">Ready</span>
 </div>
 <div class="ports-toolbar-actions">
 <button class="btn" id="refreshPortsBtn" type="button"><i class="fa-solid fa-arrows-rotate"></i> Refresh</button>
@@ -782,17 +782,17 @@
 </div>
 </div>
 <div class="ports-grid" id="portsBody">
-<div class="ports-empty"><i class="fa-solid fa-spinner fa-spin"></i><span>Memuat...</span></div>
+<div class="ports-empty"><i class="fa-solid fa-spinner fa-spin"></i><span>Loading...</span></div>
 </div>
 </section>
 <section class="panel" id="panel-logs">
 <div class="logs-head">
 <div>
 <div class="logs-title"><i class="fa-solid fa-scroll"></i> Server log</div>
-<div class="logs-meta" id="logsMeta">Memuat...</div>
+<div class="logs-meta" id="logsMeta">Loading...</div>
 </div>
 <div class="logs-actions">
-<label class="logs-limit">Baris
+<label class="logs-limit">Lines
 <select class="input" id="logsLimit">
 <option value="50">50</option>
 <option value="100">100</option>
@@ -806,25 +806,25 @@
 </div>
 <div class="logs-chart-card card">
 <div class="card-head">
-<div class="card-title"><i class="fa-solid fa-chart-line"></i> Aktivitas log</div>
+<div class="card-title"><i class="fa-solid fa-chart-line"></i> Log activity</div>
 <div class="logs-legend"><span><i class="legend-dot"></i> Total</span><span><i class="legend-dot error"></i> Error</span></div>
 </div>
 <div class="logs-chart-wrap"><canvas id="logsChart"></canvas></div>
-<div class="logs-chart-axis"><span>lebih lama</span><span>terbaru</span></div>
+<div class="logs-chart-axis"><span>older</span><span>newer</span></div>
 </div>
 <div class="logs-stats" id="logsStats"></div>
 <div class="logs-shell card">
 <div class="logs-toolbar">
 <div class="logs-filter" role="group" aria-label="Filter level log">
-<button aria-pressed="true" class="logs-filter-btn active" data-log-filter="all" type="button">Semua</button>
+<button aria-pressed="true" class="logs-filter-btn active" data-log-filter="all" type="button">All</button>
 <button aria-pressed="false" class="logs-filter-btn" data-log-filter="info" type="button">Info</button>
 <button aria-pressed="false" class="logs-filter-btn" data-log-filter="warn" type="button">Warn</button>
 <button aria-pressed="false" class="logs-filter-btn" data-log-filter="error" type="button">Error</button>
 </div>
-<span class="logs-count" id="logsCount">0 baris</span>
+<span class="logs-count" id="logsCount">0 lines</span>
 </div>
 <div class="logs-body" id="logsBody">
-<div class="logs-empty"><i class="fa-solid fa-spinner fa-spin"></i><span>Memuat...</span></div>
+<div class="logs-empty"><i class="fa-solid fa-spinner fa-spin"></i><span>Loading...</span></div>
 </div>
 </div>
 </section>
@@ -832,8 +832,8 @@
 <div class="settings">
 <header class="settings-head">
 <div>
-<h2 id="settingsModalTitle">Pengaturan</h2>
-<p>Konfigurasi tersimpan di config.json dan langsung dipakai untuk koneksi SSH.</p>
+<h2 id="settingsModalTitle">Settings</h2>
+<p>Configuration is stored in config.json and applied to the SSH connection right away.</p>
 </div>
 <div class="settings-state" role="status"><span class="dot" id="settingsDot" style="color:#fa4384"></span><span id="settingsConnText">Disconnected</span></div>
 </header>
@@ -841,7 +841,7 @@
 <section class="set-card">
 <div class="set-head">
 <span class="set-icon"><i class="fa-solid fa-server"></i></span>
-<div><h3>Server SSH</h3><p>Alamat server tujuan koneksi.</p></div>
+<div><h3>SSH Server</h3><p>Address of the server to connect to.</p></div>
 </div>
 <div class="set-body">
 <div class="set-field set-full">
@@ -854,48 +854,48 @@
 </div>
 <div class="set-field">
 <label for="setUser">Username / Token</label>
-<input autocapitalize="off" autocomplete="off" class="input" id="setUser" placeholder="username atau token" spellcheck="false"/>
+<input autocapitalize="off" autocomplete="off" class="input" id="setUser" placeholder="username or token" spellcheck="false"/>
 </div>
 </div>
 </section>
 <section class="set-card">
 <div class="set-head">
 <span class="set-icon"><i class="fa-solid fa-key"></i></span>
-<div><h3>Autentikasi</h3><p>Metode login yang dipakai untuk SSH.</p></div>
+<div><h3>Authentication</h3><p>Login method used for SSH.</p></div>
 </div>
 <div class="set-body">
 <div class="set-field set-full">
-<label for="setPass">Password <small>opsional</small></label>
+<label for="setPass">Password <small>optional</small></label>
 <div class="set-secret">
-<input autocomplete="new-password" class="input" id="setPass" placeholder="Kosongkan jika pakai token/no-auth" type="password"/>
-<button aria-label="Tampilkan" class="set-eye" data-toggle-secret="setPass" type="button"><i class="fa-regular fa-eye"></i></button>
+<input autocomplete="new-password" class="input" id="setPass" placeholder="Leave empty when using token / no-auth" type="password"/>
+<button aria-label="Show" class="set-eye" data-toggle-secret="setPass" type="button"><i class="fa-regular fa-eye"></i></button>
 </div>
 </div>
 <div class="set-field set-full">
-<label for="setKeyPath">Private Key Path <small>opsional</small></label>
+<label for="setKeyPath">Private Key Path <small>optional</small></label>
 <input autocapitalize="off" autocomplete="off" class="input" id="setKeyPath" placeholder="/path/to/private_key" spellcheck="false"/>
 </div>
 <label class="set-check set-full">
 <input id="setNoAuth" type="checkbox"/>
-<span><strong>Tanpa password / key (No Auth)</strong><small>Gunakan jika layanan menerima token sebagai username.</small></span>
+<span><strong>No password / key (No Auth)</strong><small>Use this when the service accepts a token as the username.</small></span>
 </label>
 </div>
 </section>
 <section class="set-card">
 <div class="set-head">
 <span class="set-icon"><i class="fa-solid fa-shield-halved"></i></span>
-<div><h3>Aplikasi &amp; Keamanan</h3><p>Pengaturan dashboard dan perlindungan API.</p></div>
+<div><h3>App &amp; Security</h3><p>Dashboard settings and API protection.</p></div>
 </div>
 <div class="set-body">
 <div class="set-field">
-<label for="setAppPort">App Port <small>perlu restart</small></label>
+<label for="setAppPort">App Port <small>requires restart</small></label>
 <input class="input" id="setAppPort" inputmode="numeric" max="65535" min="1" placeholder="3000" type="number"/>
 </div>
 <div class="set-field">
 <label for="setApiKey">Admin API Key</label>
 <div class="set-secret">
-<input autocomplete="new-password" class="input" id="setApiKey" placeholder="Kosongkan untuk menonaktifkan" type="password"/>
-<button aria-label="Tampilkan" class="set-eye" data-toggle-secret="setApiKey" type="button"><i class="fa-regular fa-eye"></i></button>
+<input autocomplete="new-password" class="input" id="setApiKey" placeholder="Leave empty to disable" type="password"/>
+<button aria-label="Show" class="set-eye" data-toggle-secret="setApiKey" type="button"><i class="fa-regular fa-eye"></i></button>
 </div>
 </div>
 </div>
@@ -903,18 +903,18 @@
 <section class="set-card">
 <div class="set-head">
 <span class="set-icon"><i class="fa-solid fa-globe"></i></span>
-<div><h3>Link Publik</h3><p>Akses port remote dari internet.</p></div>
+<div><h3>Public Link</h3><p>Access remote ports from the internet.</p></div>
 </div>
 <div class="set-body">
 <div class="set-field set-full">
 <label for="setNgrokToken">Ngrok Authtoken · Dashboard lokal</label>
 <div class="set-secret">
-<input autocomplete="new-password" class="input" id="setNgrokToken" placeholder="Masukkan authtoken Ngrok" type="password"/>
-<button aria-label="Tampilkan" class="set-eye" data-toggle-secret="setNgrokToken" type="button"><i class="fa-regular fa-eye"></i></button>
+<input autocomplete="new-password" class="input" id="setNgrokToken" placeholder="Enter Ngrok authtoken" type="password"/>
+<button aria-label="Show" class="set-eye" data-toggle-secret="setNgrokToken" type="button"><i class="fa-regular fa-eye"></i></button>
 </div>
 </div>
 <div class="project-tunnel-row">
-<div class="project-tunnel-info"><strong id="projectNgrokStatus">Dashboard belum terhubung</strong><a class="project-tunnel-link hidden" href="#" id="projectNgrokUrl" rel="noopener noreferrer" target="_blank"></a></div>
+<div class="project-tunnel-info"><strong id="projectNgrokStatus">Dashboard not connected</strong><a class="project-tunnel-link hidden" href="#" id="projectNgrokUrl" rel="noopener noreferrer" target="_blank"></a></div>
 <button class="btn btn-primary" id="projectNgrokBtn" type="button"><i class="fa-solid fa-link"></i> <span>Connect Project</span></button>
 </div>
 </div>
@@ -922,10 +922,10 @@
 <section class="set-card set-danger set-wide">
 <div class="set-head">
 <span class="set-icon"><i class="fa-solid fa-triangle-exclamation"></i></span>
-<div><h3>Reset setup</h3><p>Tindakan ini tidak dapat dibatalkan.</p></div>
+<div><h3>Reset setup</h3><p>This action cannot be undone.</p></div>
 </div>
 <div class="set-row">
-<p>Mengosongkan semua pengaturan koneksi, termasuk host, kredensial, API key, dan token Ngrok.</p>
+<p>Clears every connection setting, including host, credentials, API key, and Ngrok token.</p>
 <button class="btn btn-sm btn-danger" id="resetSettingsBtn" type="button"><i class="fa-solid fa-trash"></i> Reset</button>
 </div>
 </section>
@@ -933,9 +933,9 @@
 <div class="set-bar">
 <div class="settings-msg" id="settingsMsg" role="status" aria-live="polite"></div>
 <div class="set-bar-actions">
-<button class="btn btn-sm" id="reloadSettingsBtn" type="button"><i class="fa-solid fa-rotate"></i> Muat ulang</button>
-<button class="btn btn-sm" id="testConnBtn" type="button"><i class="fa-solid fa-plug"></i> Tes koneksi</button>
-<button class="btn btn-primary btn-sm" id="saveSettingsBtn" type="button"><i class="fa-solid fa-floppy-disk"></i> Simpan &amp; reconnect</button>
+<button class="btn btn-sm" id="reloadSettingsBtn" type="button"><i class="fa-solid fa-rotate"></i> Reload</button>
+<button class="btn btn-sm" id="testConnBtn" type="button"><i class="fa-solid fa-plug"></i> Test connection</button>
+<button class="btn btn-primary btn-sm" id="saveSettingsBtn" type="button"><i class="fa-solid fa-floppy-disk"></i> Save &amp; reconnect</button>
 </div>
 </div>
 </div>
@@ -954,7 +954,7 @@
 <button class="btn btn-sm" id="modalEditBtn" title="Edit" type="button"><i class="fa-solid fa-pen"></i><span class="btn-label">Edit</span></button>
 <button class="btn btn-sm btn-primary hidden" id="modalSaveBtn" title="Save" type="button"><i class="fa-solid fa-floppy-disk"></i><span class="btn-label">Save</span></button>
 <button class="btn btn-sm hidden" id="modalCancelBtn" title="Cancel" type="button"><i class="fa-solid fa-rotate-left"></i><span class="btn-label">Cancel</span></button>
-<button aria-label="Tutup" class="btn btn-sm btn-icon" data-close="file" title="Tutup" type="button"><i class="fa-solid fa-xmark"></i></button>
+<button aria-label="Close" class="btn btn-sm btn-icon" data-close="file" title="Close" type="button"><i class="fa-solid fa-xmark"></i></button>
 </div>
 </div>
 <div class="modal-body" id="modalBody"></div>
@@ -964,21 +964,21 @@
 <div class="modal-backdrop" data-close="move"></div>
 <div class="modal-card is-narrow">
 <div class="modal-head">
-<div class="modal-title"><i class="fa-solid fa-folder-open"></i>Pindahkan ke</div>
+<div class="modal-title"><i class="fa-solid fa-folder-open"></i>Move to</div>
 <div class="modal-actions">
-<button aria-label="Tutup" class="btn btn-sm btn-icon" data-close="move" title="Tutup" type="button"><i class="fa-solid fa-xmark"></i></button>
+<button aria-label="Close" class="btn btn-sm btn-icon" data-close="move" title="Close" type="button"><i class="fa-solid fa-xmark"></i></button>
 </div>
 </div>
 <div class="modal-body move-body">
 <div class="muted move-source" id="moveSource"></div>
 <div class="pathbar">
-<input aria-label="Folder tujuan" autocapitalize="off" class="input" id="movePathInput" spellcheck="false" type="text" value="."/>
-<button class="btn btn-primary" id="moveGoBtn" type="button">Buka</button>
-<button class="btn btn-sm" id="moveUpBtn" type="button">Naik</button>
+<input aria-label="Destination folder" autocapitalize="off" class="input" id="movePathInput" spellcheck="false" type="text" value="."/>
+<button class="btn btn-primary" id="moveGoBtn" type="button">Go</button>
+<button class="btn btn-sm" id="moveUpBtn" type="button">Up</button>
 </div>
 <div class="move-list" id="moveList"></div>
 <div class="toolbar">
-<button class="btn btn-primary" id="moveHereBtn" type="button"><i class="fa-solid fa-check"></i> Pindah ke sini</button>
+<button class="btn btn-primary" id="moveHereBtn" type="button"><i class="fa-solid fa-check"></i> Move here</button>
 </div>
 </div>
 </div>

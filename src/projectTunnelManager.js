@@ -27,10 +27,10 @@ class ProjectTunnelManager {
   async connect(port, authtoken) {
     const targetPort = Number(port);
     if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
-      throw new Error("Port proyek tidak valid");
+      throw new Error("Invalid project port");
     }
     if (!String(authtoken || "").trim()) {
-      throw new Error("Isi Ngrok Authtoken di Settings terlebih dahulu");
+      throw new Error("Enter the Ngrok Authtoken in Settings first");
     }
     if (this.listener && this.port === targetPort) return this.getStatus();
     if (this.pending) return this.pending;
@@ -49,7 +49,7 @@ class ProjectTunnelManager {
       this.url = listener.url();
       this.username = username;
       this.password = password;
-      this.logger.info(`[Ngrok] Project tunnel aktif untuk port ${targetPort}`);
+      this.logger.info(`[Ngrok] Project tunnel active for port ${targetPort}`);
       return this.getStatus();
     })().finally(() => {
       this.pending = null;
@@ -67,7 +67,7 @@ class ProjectTunnelManager {
     this.password = "";
     if (listener) {
       await listener.close();
-      this.logger.info("[Ngrok] Project tunnel dihentikan");
+      this.logger.info("[Ngrok] Project tunnel stopped");
     }
   }
 }

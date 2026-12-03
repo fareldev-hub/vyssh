@@ -70,7 +70,7 @@ class SSHManager {
 
     this.status = "disconnected";
     this.connectedAt = null;
-    this.logger.info("[SSH] Koneksi dihentikan");
+    this.logger.info("[SSH] Connection stopped");
   }
 
   clearReconnectTimer() {
@@ -111,14 +111,14 @@ class SSHManager {
         this.connectedAt = new Date().toISOString();
         this.reconnectAttempt = 0;
         this.logger.info(
-          `[SSH] Terhubung ke ${this.config.username}@${this.config.host}:${this.config.port}`
+          `[SSH] Connected to ${this.config.username}@${this.config.host}:${this.config.port}`
         );
 
         try {
           await this.setupForwarding(client);
         } catch (err) {
           this.lastError = err.message;
-          this.logger.error("[SSH] Gagal setup port forwarding:", err.message);
+          this.logger.error("[SSH] Failed to set up port forwarding:", err.message);
         }
 
         finish({ ok: true, status: this.status });
@@ -152,7 +152,7 @@ class SSHManager {
         client.connect(auth);
       } catch (err) {
         this.lastError = err.message;
-        this.logger.error("[SSH] Gagal memulai koneksi:", err.message);
+        this.logger.error("[SSH] Failed to start connection:", err.message);
         this.client = null;
         this.scheduleReconnect();
         finish({ ok: false, message: err.message });
@@ -173,14 +173,14 @@ class SSHManager {
     this.reconnectAttempt += 1;
     this.status = "reconnecting";
     this.logger.warn(
-      `[SSH] Reconnect dalam ${delay}ms (percobaan ke-${this.reconnectAttempt})`
+      `[SSH] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempt})`
     );
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect().catch((err) => {
         this.lastError = err.message;
-        this.logger.error("[SSH] Reconnect gagal:", err.message);
+        this.logger.error("[SSH] Reconnect failed:", err.message);
         this.scheduleReconnect();
       });
     }, delay);
@@ -229,7 +229,7 @@ class SSHManager {
       this.forwardServer.listen(port, host, () => {
         this.forwardServer.off("error", reject);
         this.logger.info(
-          `[SSH] Local forward aktif: ${host}:${port} -> ${remoteHost}:${remotePort}`
+          `[SSH] Local forward active: ${host}:${port} -> ${remoteHost}:${remotePort}`
         );
         resolve();
       });
@@ -250,7 +250,7 @@ class SSHManager {
 
   ensureConnected() {
     if (!this.client || this.status !== "connected") {
-      throw new Error("SSH belum terhubung");
+      throw new Error("SSH not connected yet");
     }
     return this.client;
   }
@@ -296,12 +296,12 @@ class SSHManager {
     });
   }
 
-  // Deteksi PID shell sesi terminal: naik dari proses eksekusi ini ke akar
-  // koneksi sshd (listener), lalu telusuri semua keturunannya. Karena exec
-  // memakai koneksi SSH terpisah dari `client.shell()`, keduanya hanya
-  // bertemu di leluhur bersama (proses listener). Kandidat = proses yang
-  // memiliki tty dan bukan proses sshd; diprioritaskan login shell (args
-  // diawali "-"), mis. `-bash` dari `client.shell()`.
+  // Detect the terminal session's shell PID: climb from this exec process to the
+  // root of the sshd connection (listener), then traverse all of its descendants.
+  // Because exec uses a separate SSH connection from `client.shell()`, the two
+  // only meet at a common ancestor (the listener process). Candidates = processes
+  // that have a tty and are not sshd processes; login shells are prioritized
+  // (args starting with "-"), e.g. `-bash` from `client.shell()`.
   async findShellPids() {
     const script = [
       "Q=$$",
@@ -346,7 +346,7 @@ class SSHManager {
     const allPids = (stdout.match(/^CAND\s+(\d+)/gm) || [])
       .map((l) => Number(l.split(/\s+/)[1]))
       .filter((n) => Number.isInteger(n) && n > 1);
-    // Prioritas: login shell; kalau tidak ada, semua kandidat ber-tty
+    // Priority: login shell; if none, all tty-bearing candidates
     return loginPids.length ? loginPids : allPids;
   }
 }

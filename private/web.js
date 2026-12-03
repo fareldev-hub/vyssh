@@ -40,10 +40,10 @@
       const contentType = res.headers.get('content-type') || '';
       if (!/application\/(?:[a-z0-9.-]+\+)?json\b/i.test(contentType)) {
         if (res.status === 404) {
-          throw new Error('Endpoint tidak ditemukan (404) · server masih memakai kode lama. Restart proses Node/server, lalu muat ulang halaman.');
+          throw new Error('Endpoint not found (404) · the server is still running old code. Restart the Node/server process, then reload the page.');
         }
-        const responseType = /text\/html/i.test(contentType) ? 'halaman HTML' : 'respons non-JSON';
-        throw new Error(`Server mengembalikan ${responseType} untuk permintaan API (HTTP ${res.status}). Periksa URL server, lalu perbarui atau mulai ulang aplikasi.`);
+        const responseType = /text\/html/i.test(contentType) ? 'an HTML page' : 'a non-JSON response';
+        throw new Error(`The server returned ${responseType} for an API request (HTTP ${res.status}). Check the server URL, then update or restart the app.`);
       }
       return res.json();
     }
@@ -175,7 +175,7 @@
       const pending = status === 'connecting' || status === 'reconnecting';
       pushValue(signalHistory, status === 'connected' ? 1 : pending ? 0.5 : 0.08, SIGNAL_MAX);
       drawChart('signalChart', signalHistory);
-      $('signalLabel').textContent = status === 'connected' ? 'Koneksi stabil' : pending ? 'Menghubungkan...' : 'Terputus';
+      $('signalLabel').textContent = status === 'connected' ? 'Connection stable' : pending ? 'Connecting...' : 'Disconnected';
       $('signalValue').textContent = status.toUpperCase();
       $('signalValue').style.color = STATUS_COLORS[status] || '#fa4384';
     }
@@ -212,7 +212,7 @@
     async function loadSystem() {
       try {
         const data = await requestJson('/api/system');
-        if (!data.ok) throw new Error(data.message || 'Gagal');
+        if (!data.ok) throw new Error(data.message || 'Failed');
         $('sysPlatform').textContent = data.platform?.pretty || '-';
         $('sysUptime').textContent = data.uptime?.text || (data.uptime?.seconds != null ? data.uptime.seconds + 's' : '-');
 
@@ -232,7 +232,7 @@
         $('ramUsage').textContent = memory ? memory.usedPercent + '%' : '-';
         $('ramTotal').textContent = memory ? memory.totalMB + ' MB' : '';
         $('ramBar').style.width = memory ? Math.min(100, memory.usedPercent) + '%' : '0%';
-        $('ramDetail').textContent = memory ? `${memory.usedMB} / ${memory.totalMB} MB` : 'RAM tidak terdeteksi';
+        $('ramDetail').textContent = memory ? `${memory.usedMB} / ${memory.totalMB} MB` : 'RAM not detected';
 
         const disks = data.disks || [];
         const root = disks.find((disk) => disk.target === '/') || disks[0];
@@ -241,7 +241,7 @@
         $('diskBar').style.width = root ? Math.min(100, root.percent) + '%' : '0%';
         $('diskDetail').innerHTML = root
           ? disks.map((disk) => `<div class="disk-row"><span>${esc(disk.target)}</span><span>${esc(disk.used)}/${esc(disk.size)} (${esc(disk.percent)}%)</span></div>`).join('')
-          : 'Disk tidak terdeteksi';
+          : 'Disk not detected';
       } catch (_) {}
     }
 
@@ -262,7 +262,7 @@
 
     function initTerminal() {
       if (term) return;
-      if (!window.Terminal) throw new Error('xterm.js tidak ter-load');
+      if (!window.Terminal) throw new Error('xterm.js failed to load');
       const FitAddonClass = window.FitAddon?.FitAddon || window.FitAddon;
       term = new Terminal({
         cursorBlink: true,
@@ -293,7 +293,7 @@
         try {
           await loadTerminalSessions();
         } catch (e) {
-          setTermStatus('Gagal memuat sesi terminal', '#ef4444');
+          setTermStatus('Failed to load terminal session', '#ef4444');
           return;
         }
       }
@@ -302,7 +302,7 @@
         const res = await fetch('/ssh/status');
         status = await res.json();
       } catch (_) {
-        setTermStatus('Gagal cek status SSH', '#ef4444');
+        setTermStatus('Failed to check SSH status', '#ef4444');
         return;
       }
 
@@ -310,13 +310,13 @@
       const isConnected = status.status === 'connected';
 
       if (!isConfigured) {
-        setTermStatus('SSH belum dikonfigurasi', '#f59e0b');
-        term?.write('\r\n[SSH] Silakan konfigurasi SSH di Settings terlebih dahulu.\r\n');
+        setTermStatus('SSH not configured', '#f59e0b');
+        term?.write('\r\n[SSH] Configure SSH in Settings first.\r\n');
         return;
       }
       if (!isConnected) {
-        setTermStatus('Tidak terhubung', '#f59e0b');
-        term?.write('\r\n[SSH] SSH belum terhubung. Konekkan SSH di Settings terlebih dahulu.\r\n');
+        setTermStatus('Disconnected', '#f59e0b');
+        term?.write('\r\n[SSH] SSH is not connected. Connect SSH in Settings first.\r\n');
         return;
       }
 
@@ -340,24 +340,24 @@
       const socket = new WebSocket(`${protocol}://${location.host}/ws/terminal?${query}`);
       ws = socket;
       lastTermError = '';
-      setTermStatus('Menghubungkan...', '#f59e0b');
+      setTermStatus('Connecting...', '#f59e0b');
       socket.onopen = () => {
         if (ws !== socket) return;
         try { term.reset(); } catch (_) {}
-        setTermStatus('Terhubung · sesi tersimpan', '#e5e5e5');
+        setTermStatus('Connected · session saved', '#e5e5e5');
         fitTerminal();
         if ($('panel-status').classList.contains('active') && !touchQuery.matches) term.focus();
       };
       socket.onmessage = (e) => {
         if (ws !== socket) return;
         const message = typeof e.data === 'string' ? e.data : '';
-        if (message.includes('[SSH ERROR]')) lastTermError = message.replace(/\r?\n/g, ' ').trim();
+        if (message.includes('[SSH ERROR]') || message.includes('[SSH] Not configured')) lastTermError = message.replace(/\r?\n/g, ' ').trim();
         term.write(message);
       };
       socket.onclose = () => {
         if (ws !== socket) return;
-        const notConfigured = lastTermError && /belum (dikonfigurasi|terhubung)/i.test(lastTermError);
-        setTermStatus(notConfigured ? 'SSH belum dikonfigurasi' : 'Terputus, tidak terhubung', '#f59e0b');
+        const notConfigured = lastTermError && /not configured/i.test(lastTermError);
+        setTermStatus(notConfigured ? 'SSH not configured' : 'Disconnected', '#f59e0b');
         clearTimeout(termReconnectTimer);
 
         if (notConfigured || !autoRetry) return;
@@ -366,10 +366,10 @@
           try {
             const st = await r.json();
             if (st.status === 'connected') {
-              setTermStatus('SSH telah terhubung, mencoba terminal...', '#e5e5e5');
+              setTermStatus('SSH connected, trying the terminal...', '#e5e5e5');
               termReconnectTimer = setTimeout(() => connectTerminal(true), 3000);
             } else {
-              setTermStatus('Menunggu SSH terhubung...', '#f59e0b');
+              setTermStatus('Waiting for SSH to connect...', '#f59e0b');
               termReconnectTimer = setTimeout(() => connectTerminal(true), 5000);
             }
           } catch (_) {
@@ -390,16 +390,16 @@
     async function loadTerminalSessions() {
       const data = await requestJson('/api/terminal/sessions');
       if (!data.ok || !Array.isArray(data.sessions) || !data.sessions.length) {
-        throw new Error(data.message || 'Tidak ada sesi terminal');
+        throw new Error(data.message || 'No terminal session');
       }
       terminalSessionChoices = data.sessions;
       if (!terminalSessionChoices.some((session) => session.id === activeTerminalSessionId)) {
         activeTerminalSessionId = data.defaultSessionId || terminalSessionChoices[0].id;
       }
       const activeSession = terminalSessionChoices.find((session) => session.id === activeTerminalSessionId);
-      const sessionName = activeSession ? activeSession.name : 'Pilih sesi';
-      $('termSessionsBtn').title = `Sesi aktif: ${sessionName} · Kelola sesi`;
-      $('termSessionsBtn').setAttribute('aria-label', `Pilih sesi terminal, sesi aktif ${sessionName}`);
+      const sessionName = activeSession ? activeSession.name : 'Select session';
+      $('termSessionsBtn').title = `Active session: ${sessionName} · Manage sessions`;
+      $('termSessionsBtn').setAttribute('aria-label', `Select a terminal session; active: ${sessionName}`);
       localStorage.setItem('vyssh_terminal_session', activeTerminalSessionId);
     }
 
@@ -417,7 +417,7 @@
       $('termSessionsBtn').disabled = true;
       try {
         const data = await requestJson('/api/terminal/sessions', { method: 'POST' });
-        if (!data.ok || !data.session?.id) throw new Error(data.message || 'Gagal membuat sesi');
+        if (!data.ok || !data.session?.id) throw new Error(data.message || 'Failed to create session');
         activeTerminalSessionId = data.session.id;
         localStorage.setItem('vyssh_terminal_session', activeTerminalSessionId);
         await loadTerminalSessions();
@@ -425,7 +425,7 @@
         await connectTerminal(true);
         if ($('panel-ports').classList.contains('active')) loadPorts();
       } catch (e) {
-        await notifyError('Gagal membuat sesi', e.message);
+        await notifyError('Failed to create session', e.message);
       } finally {
         $('termSessionsBtn').disabled = false;
       }
@@ -435,11 +435,11 @@
       if (terminalSessionChoices.length <= 1) return;
       const result = await notify({
         icon: 'warning',
-        title: 'Tutup sesi terminal?',
-        text: 'Shell pada sesi ini akan dihentikan. Sesi lain tetap berjalan.',
+        title: 'Close terminal session?',
+        text: 'The shell in this session will be stopped. Other sessions keep running.',
         showCancelButton: true,
-        confirmButtonText: 'Tutup sesi',
-        cancelButtonText: 'Batal',
+        confirmButtonText: 'Close session',
+        cancelButtonText: 'Cancel',
         confirmButtonColor: '#e11d48'
       });
       if (!result.isConfirmed) return;
@@ -457,7 +457,7 @@
       }
       try {
         const data = await requestJson(`/api/terminal/sessions/${encodeURIComponent(previousSessionId)}`, { method: 'DELETE' });
-        if (!data.ok) throw new Error(data.message || 'Gagal menutup sesi');
+        if (!data.ok) throw new Error(data.message || 'Failed to close session');
         activeTerminalSessionId = data.defaultSessionId;
         localStorage.setItem('vyssh_terminal_session', activeTerminalSessionId);
         await loadTerminalSessions();
@@ -468,7 +468,7 @@
         activeTerminalSessionId = previousSessionId;
         localStorage.setItem('vyssh_terminal_session', activeTerminalSessionId);
         await loadTerminalSessions().catch(() => {});
-        await notifyError('Gagal menutup sesi', e.message);
+        await notifyError('Failed to close session', e.message);
         await connectTerminal(true);
       } finally {
         $('termSessionsBtn').disabled = false;
@@ -479,12 +479,12 @@
       try {
         await loadTerminalSessions();
       } catch (e) {
-        await notifyError('Gagal memuat sesi', e.message);
+        await notifyError('Failed to load session', e.message);
         return;
       }
       const sessions = terminalSessionChoices.map((session) => {
         const selected = session.id === activeTerminalSessionId;
-        const activity = session.active ? 'Shell aktif' : 'Belum terhubung';
+        const activity = session.active ? 'Shell aktif' : 'Not connected';
         return `<button aria-pressed="${selected}" class="term-session-option${selected ? ' active' : ''}" data-terminal-session="${esc(session.id)}" type="button">
           <span class="term-session-option-icon"><i class="fa-solid fa-terminal"></i></span>
           <span class="term-session-option-copy"><strong>${esc(session.name)}</strong><small>${activity} · ${session.clients} klien</small></span>
@@ -493,18 +493,18 @@
       }).join('');
 
       await Swal.fire({
-        title: 'Sesi Terminal',
+        title: 'Terminal Sessions',
         html: `<div class="term-session-manager">
-          <p class="term-session-hint">Pilih sesi untuk menyambung kembali ke shell dan riwayatnya.</p>
+          <p class="term-session-hint">Pick a session to reconnect to its shell and history.</p>
           <div class="term-session-list">${sessions}</div>
           <div class="term-session-actions">
-            <button class="btn btn-sm btn-primary" data-new-terminal-session type="button"><i class="fa-solid fa-plus"></i> Sesi baru</button>
-            <button class="btn btn-sm btn-danger" data-close-terminal-session type="button" ${terminalSessionChoices.length <= 1 ? 'disabled' : ''}><i class="fa-solid fa-xmark"></i> Tutup sesi</button>
+            <button class="btn btn-sm btn-primary" data-new-terminal-session type="button"><i class="fa-solid fa-plus"></i> New session</button>
+            <button class="btn btn-sm btn-danger" data-close-terminal-session type="button" ${terminalSessionChoices.length <= 1 ? 'disabled' : ''}><i class="fa-solid fa-xmark"></i> Close session</button>
           </div>
         </div>`,
         showConfirmButton: false,
         showCancelButton: true,
-        cancelButtonText: 'Selesai',
+        cancelButtonText: 'Done',
         background: '#19191e',
         color: '#f4f4f6',
         customClass: { popup: 'term-session-popup', htmlContainer: 'term-session-html' },
@@ -553,21 +553,21 @@
       $('vncFullscreenBtn').disabled = true;
       $('vncConnectBtn').disabled = false;
       $('vncDesktopName').textContent = 'VNC diteruskan melalui SSH ke 127.0.0.1:' + $('vncPort').value + '.';
-      setVncStatus('Belum terhubung');
+      setVncStatus('Not connected');
     }
 
     async function connectVnc() {
       if (vncClient) return;
       const port = Number($('vncPort').value);
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        setVncStatus('Port VNC tidak valid', 'error');
+        setVncStatus('Invalid VNC port', 'error');
         $('vncPort').focus();
         return;
       }
 
       const button = $('vncConnectBtn');
       setBusy(button, true, 'Menyambungkan...');
-      setVncStatus('Memuat klien VNC...', 'connecting');
+      setVncStatus('Loading VNC client...', 'connecting');
       try {
         if (!noVncModulePromise) {
           noVncModulePromise = import('https://cdn.jsdelivr.net/gh/novnc/noVNC@v1.5.0/core/rfb.js')
@@ -578,9 +578,9 @@
             });
         }
         const RFB = await noVncModulePromise;
-        setVncStatus('Membuka tunnel SSH...', 'connecting');
+        setVncStatus('Opening SSH tunnel...', 'connecting');
         const ticketData = await requestJson('/api/vnc/ticket', jsonPost({ port }));
-        if (!ticketData.ok) throw new Error(ticketData.message || 'Gagal membuat tunnel VNC');
+        if (!ticketData.ok) throw new Error(ticketData.message || 'Failed to create VNC tunnel');
 
         const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
         const client = new RFB(
@@ -600,7 +600,7 @@
           $('vncFullscreenBtn').disabled = false;
           $('vncConnectBtn').disabled = true;
           $('vncDesktopName').textContent = 'VNC diteruskan melalui SSH ke 127.0.0.1:' + port + '.';
-          setVncStatus('Desktop terhubung', 'connected');
+          setVncStatus('Desktop connected', 'connected');
         });
         client.addEventListener('credentialsrequired', async () => {
           let password = $('vncPassword').value;
@@ -611,7 +611,7 @@
               inputPlaceholder: 'Masukkan password VNC',
               showCancelButton: true,
               confirmButtonText: 'Lanjutkan',
-              cancelButtonText: 'Putuskan',
+              cancelButtonText: 'Disconnect',
               background: '#19191e',
               color: '#f4f4f6',
               confirmButtonColor: '#b8b8b8'
@@ -637,19 +637,19 @@
           $('vncDisconnectBtn').disabled = true;
           $('vncFullscreenBtn').disabled = true;
           $('vncConnectBtn').disabled = false;
-          setVncStatus(event.detail?.clean ? 'Sesi berakhir' : 'Koneksi terputus', event.detail?.clean ? 'idle' : 'error');
+          setVncStatus(event.detail?.clean ? 'Session ended' : 'Connection lost', event.detail?.clean ? 'idle' : 'error');
         });
         client.addEventListener('securityfailure', (event) => {
-          if (vncClient === client) setVncStatus(event.detail?.reason || 'Autentikasi VNC gagal', 'error');
+          if (vncClient === client) setVncStatus(event.detail?.reason || 'VNC authentication failed', 'error');
         });
       } catch (error) {
         const message = error.message && /dynamically imported module/i.test(error.message)
-          ? 'Library VNC gagal dimuat dari CDN. Periksa koneksi internet lalu coba lagi.'
-          : error.message || 'Gagal menyambungkan VNC';
+          ? 'Failed to load the VNC library from the CDN. Check your internet connection and try again.'
+          : error.message || 'Failed to connect VNC';
         setVncStatus(message, 'error');
         $('vncDisconnectBtn').disabled = true;
         $('vncFullscreenBtn').disabled = true;
-        notifyError('Gagal menyambungkan desktop', message);
+        notifyError('Failed to connect desktop', message);
       } finally {
         setBusy(button, false);
         button.disabled = Boolean(vncClient);
@@ -738,7 +738,7 @@
       clearSelection();
       try {
         const data = await requestJson('/api/files?path=' + encodeURIComponent(currentPath));
-        if (!data.ok) throw new Error(data.message || 'Gagal');
+        if (!data.ok) throw new Error(data.message || 'Failed');
         currentPath = data.path;
         $('pathInput').value = currentPath;
         const items = [];
@@ -755,7 +755,7 @@
             icon: fileIcon(item.name, item.isDirectory)
           }));
         });
-        $('filesBody').innerHTML = items.join('') || '<div class="fm-empty">Folder kosong</div>';
+        $('filesBody').innerHTML = items.join('') || '<div class="fm-empty">Empty folder</div>';
       } catch (e) {
         $('filesBody').innerHTML = `<div class="fm-empty">Error: ${esc(e.message)}</div>`;
       }
@@ -835,7 +835,7 @@
       if (to !== from) await fileAction('/api/files/rename', { from, to });
     });
 
-    async function fileAction(url, body, errorTitle = 'Gagal') {
+    async function fileAction(url, body, errorTitle = 'Failed') {
       try {
         const data = await requestJson(url, jsonPost(body));
         if (!data.ok) throw new Error(data.message || errorTitle);
@@ -848,13 +848,13 @@
     }
 
     async function mkdir() {
-      const result = await notify({ title: 'Folder baru', input: 'text', inputPlaceholder: 'Nama folder', showCancelButton: true });
+      const result = await notify({ title: 'New folder', input: 'text', inputPlaceholder: 'Folder name', showCancelButton: true });
       if (!result.isConfirmed || !result.value) return;
       await fileAction('/api/files/mkdir', { path: joinPath(currentPath, result.value) });
     }
 
     async function deleteItem({ path, isDir }) {
-      const result = await notify({ icon: 'warning', title: 'Hapus item?', text: path, showCancelButton: true, confirmButtonText: 'Hapus', confirmButtonColor: '#e11d48' });
+      const result = await notify({ icon: 'warning', title: 'Delete item?', text: path, showCancelButton: true, confirmButtonText: 'Delete', confirmButtonColor: '#e11d48' });
       if (result.isConfirmed) await fileAction('/api/files/delete', { path, recursive: isDir });
     }
 
@@ -872,10 +872,10 @@
       $('uploadInput').disabled = true;
       try {
         const data = await requestJson('/api/files/upload?path=' + encodeURIComponent(currentPath), { method: 'POST', body: form });
-        if (!data.ok) throw new Error(data.message || 'Upload gagal');
+        if (!data.ok) throw new Error(data.message || 'Upload failed');
         await loadFiles(currentPath);
       } catch (e) {
-        notifyError('Upload gagal', e.message);
+        notifyError('Upload failed', e.message);
       } finally {
         $('uploadLabel').textContent = 'Upload';
         $('uploadInput').disabled = false;
@@ -960,10 +960,10 @@
         $('modalBody').innerHTML = `<div class="modal-media">${media}</div>`;
         return;
       }
-      $('modalBody').innerHTML = '<div class="modal-note">Memuat...</div>';
+      $('modalBody').innerHTML = '<div class="modal-note">Loading...</div>';
       try {
         const data = await requestJson('/api/files/read?path=' + encodeURIComponent(path));
-        if (!data.ok) throw new Error(data.message || 'Gagal membaca file');
+        if (!data.ok) throw new Error(data.message || 'Failed to read file');
         if (currentFilePath !== path) return;
         currentFileContent = data.content || '';
         showFileView(name, currentFileContent);
@@ -982,12 +982,12 @@
       $('modalSaveBtn').disabled = true;
       try {
         const data = await requestJson('/api/files/save', jsonPost({ path, content }));
-        if (!data.ok) throw new Error(data.message || 'Gagal menyimpan');
+        if (!data.ok) throw new Error(data.message || 'Failed to save');
         if (currentFilePath !== path) return;
         currentFileContent = content;
         showFileView($('modalFileName').textContent, currentFileContent);
       } catch (e) {
-        notifyError('Gagal menyimpan', e.message);
+        notifyError('Failed to save', e.message);
       } finally {
         $('modalSaveBtn').disabled = false;
       }
@@ -1008,10 +1008,10 @@
     async function loadMoveDir(path) {
       moveCurrentPath = path || moveCurrentPath || '.';
       $('movePathInput').value = moveCurrentPath;
-      $('moveList').innerHTML = '<div class="move-item disabled">Memuat...</div>';
+      $('moveList').innerHTML = '<div class="move-item disabled">Loading...</div>';
       try {
         const data = await requestJson('/api/files?path=' + encodeURIComponent(moveCurrentPath));
-        if (!data.ok) throw new Error(data.message || 'Gagal');
+        if (!data.ok) throw new Error(data.message || 'Failed');
         moveCurrentPath = data.path;
         $('movePathInput').value = moveCurrentPath;
         const rows = [];
@@ -1019,7 +1019,7 @@
         (data.items || [])
           .filter((item) => item.isDirectory)
           .forEach((item) => rows.push(moveRow(joinPath(moveCurrentPath, item.name), item.name, 'fa-folder')));
-        $('moveList').innerHTML = rows.join('') || '<div class="move-item disabled">Tidak ada folder</div>';
+        $('moveList').innerHTML = rows.join('') || '<div class="move-item disabled">No folders</div>';
       } catch (e) {
         $('moveList').innerHTML = `<div class="move-item disabled">Error: ${esc(e.message)}</div>`;
       }
@@ -1043,7 +1043,7 @@
       if (!moveSourcePath) return;
       const to = targetPath(moveCurrentPath, moveSourcePath);
       if (to === moveSourcePath) return notify({ icon: 'info', title: 'Lokasi sama' });
-      if (await fileAction('/api/files/rename', { from: moveSourcePath, to }, 'Gagal pindah')) closeMoveModal();
+      if (await fileAction('/api/files/rename', { from: moveSourcePath, to }, 'Failed to move')) closeMoveModal();
     };
 
     document.querySelectorAll('[data-close]').forEach((element) => {
@@ -1064,7 +1064,7 @@
     }
 
     function renderPorts(data) {
-      // Semua port yang berjalan ditampilkan; pencarian hanya memfilter tampilan.
+      // All running ports are shown; search only filters the view.
       const search = ($('portsSearch')?.value || '').trim();
       const list = allPorts.filter((port) => !search || String(port.port || '').includes(search));
 
@@ -1079,17 +1079,17 @@
         const link = href
           ? `<div class="port-link">
               <a class="port-url" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}">${esc(href)}</a>
-              <button aria-label="Salin link port ${portText}" class="ports-icon-btn" data-copy="${esc(href)}" title="Salin link" type="button"><i class="fa-regular fa-copy"></i></button>
-              <a aria-label="Buka link port ${portText}" class="ports-icon-btn" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="Buka link"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+              <button aria-label="Copy link for port ${portText}" class="ports-icon-btn" data-copy="${esc(href)}" title="Copy link" type="button"><i class="fa-regular fa-copy"></i></button>
+              <a aria-label="Open link for port ${portText}" class="ports-icon-btn" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="Open link"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
             </div>`
           : '<span class="muted">-</span>';
         const stopBtn = port.localProject
           ? '<button class="btn btn-sm" data-stop-project-tunnel type="button"><i class="fa-solid fa-link-slash"></i> Disconnect project</button>'
           : port.tunnel
-            ? `<button class="btn btn-sm" data-stop-tunnel="${portText}" type="button"><i class="fa-solid fa-circle-stop"></i> Hentikan tunnel</button>`
+            ? `<button class="btn btn-sm" data-stop-tunnel="${portText}" type="button"><i class="fa-solid fa-circle-stop"></i> Stop tunnel</button>`
             : '';
         const removeBtn = port.exposed && !port.localProject
-          ? `<button class="btn btn-sm btn-danger" data-remove-port="${portText}" type="button"><i class="fa-solid fa-trash"></i> Hapus</button>`
+          ? `<button class="btn btn-sm btn-danger" data-remove-port="${portText}" type="button"><i class="fa-solid fa-trash"></i> Delete</button>`
           : '';
         const foot = stopBtn || removeBtn ? `<div class="port-foot">${stopBtn}${removeBtn}</div>` : '';
 
@@ -1112,25 +1112,25 @@
 
       $('portsBody').innerHTML = cards || portsEmpty(
         'fa-network-wired',
-        search ? `Tidak ada port yang cocok dengan "${search}".` : (data?.message || 'Tidak ada port yang berjalan.')
+        search ? `No ports match "${search}".` : (data?.message || 'No ports are running.')
       );
 
       const mode = portsMeta.scope === 'all'
-        ? 'semua sesi remote'
+        ? 'all remote sessions'
         : portsMeta.filterMode === 'session'
-          ? `sesi terminal · PID ${portsMeta.shellPid}`
-          : 'semua proses · sesi terminal belum aktif';
+          ? `terminal session · PID ${portsMeta.shellPid}`
+          : 'all processes · terminal session not active';
       const countText = search ? `${list.length} dari ${allPorts.length} port` : `${allPorts.length} port`;
       $('portsStatus').textContent = data?.message || `${countText} · ${mode}`;
     }
 
     async function loadPorts() {
-      $('portsStatus').textContent = 'Memuat...';
-      $('portsBody').innerHTML = portsEmpty('fa-spinner fa-spin', 'Memuat...');
+      $('portsStatus').textContent = 'Loading...';
+      $('portsBody').innerHTML = portsEmpty('fa-spinner fa-spin', 'Loading...');
       try {
-        // Selalu ambil semua port yang berjalan di remote, tanpa filter sesi.
+        // Always fetch every running port from the remote, without a session filter.
         const data = await requestJson('/api/ports?scope=all');
-        if (!data.ok) throw new Error(data.message || 'Gagal memuat ports');
+        if (!data.ok) throw new Error(data.message || 'Failed to load ports');
         allPorts = data.ports || [];
         portsLastData = data;
         portsMeta = {
@@ -1162,12 +1162,12 @@
       setBusy(button, true, 'Memutuskan...');
       try {
         const data = await requestJson('/api/ngrok/project/disconnect', { method: 'POST' });
-        if (!data.ok) throw new Error(data.message || 'Gagal memutus Ngrok');
+        if (!data.ok) throw new Error(data.message || 'Failed to disconnect Ngrok');
         await loadProjectNgrokStatus();
         await loadPorts();
         await notify({ icon: 'success', title: 'Tunnel project diputus', text: data.message, timer: 1600, showConfirmButton: false });
       } catch (error) {
-        await notifyError('Gagal memutus Ngrok', error.message);
+        await notifyError('Failed to disconnect Ngrok', error.message);
       }
     });
 
@@ -1175,20 +1175,20 @@
       const tools = portsMeta.tunnelTools || {};
       const remoteTokenReady = Boolean(tools.ngrokToken);
       const { value, dismiss } = await Swal.fire({
-        title: 'Tambah Port',
+        title: 'Add Port',
         html: `
           <div class="addport-form">
             <div class="addport-intro">
               <span class="addport-intro-icon"><i class="fa-solid fa-bolt"></i></span>
-              <span class="addport-intro-copy"><strong>Publikasikan layanan server</strong><span>Link HTTPS Ngrok akan diteruskan ke port remote.</span></span>
+              <span class="addport-intro-copy"><strong>Publish a server service</strong><span>The Ngrok HTTPS link is forwarded to the remote port.</span></span>
             </div>
             <div class="addport-field">
-              <div class="addport-field-head"><label class="addport-label" for="swalPortInput">Port layanan</label><span class="addport-range">TCP · 1-65535</span></div>
-              <div class="addport-port-input"><i class="fa-solid fa-plug"></i><input id="swalPortInput" type="number" min="1" max="65535" placeholder="contoh: 8000" inputmode="numeric" autofocus></div>
+              <div class="addport-field-head"><label class="addport-label" for="swalPortInput">Service port</label><span class="addport-range">TCP · 1-65535</span></div>
+              <div class="addport-port-input"><i class="fa-solid fa-plug"></i><input id="swalPortInput" type="number" min="1" max="65535" placeholder="e.g. 8000" inputmode="numeric" autofocus></div>
             </div>
             <div class="addport-field">
-              <div class="addport-field-head"><label class="addport-label" for="swalNgrokTokenInput">Ngrok Authtoken</label><span class="addport-range">Opsional</span></div>
-              <input autocomplete="new-password" class="swal2-input addport-input" id="swalNgrokTokenInput" type="password" placeholder="${remoteTokenReady ? 'Kosongkan untuk memakai token di SSH' : 'Masukkan token atau atur token default di SSH'}">
+              <div class="addport-field-head"><label class="addport-label" for="swalNgrokTokenInput">Ngrok Authtoken</label><span class="addport-range">Optional</span></div>
+              <input autocomplete="new-password" class="swal2-input addport-input" id="swalNgrokTokenInput" type="password" placeholder="${remoteTokenReady ? 'Leave empty to use the token from SSH' : 'Enter a token or set the default token in SSH'}">
             </div>
             <div class="addport-hint" id="swalNgrokHint"></div>
           </div>`,
@@ -1203,17 +1203,17 @@
         },
         confirmButtonText: 'Tambahkan',
         showCancelButton: true,
-        cancelButtonText: 'Batal',
+        cancelButtonText: 'Cancel',
         allowOutsideClick: false,
         didOpen: () => {
           document.getElementById('swalNgrokHint').textContent = remoteTokenReady
-            ? 'Token kosong memakai authtoken default yang tersimpan di server SSH.'
-            : 'Token kosong hanya bisa dipakai jika authtoken sudah tersimpan di server SSH.';
+            ? 'An empty token uses the default authtoken stored on the SSH server.'
+            : 'An empty token only works if the authtoken is already stored on the SSH server.';
         },
         preConfirm: () => {
           const port = Number(document.getElementById('swalPortInput').value);
           if (!port || !Number.isInteger(port) || port < 1 || port > 65535) {
-            Swal.showValidationMessage('Port harus angka 1-65535');
+            Swal.showValidationMessage('Port must be a number between 1 and 65535');
             return false;
           }
           return { port, ngrokToken: document.getElementById('swalNgrokTokenInput').value.trim() };
@@ -1232,11 +1232,11 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ port: value.port, via: 'ngrok', ngrokToken: value.ngrokToken })
         });
-        if (!data.ok) throw new Error(data.message || 'Gagal menambah port');
+        if (!data.ok) throw new Error(data.message || 'Failed to add port');
         const viaName = 'Ngrok Tunnel';
         await notify({
           icon: 'success',
-          title: 'Port ditambahkan',
+          title: 'Port added',
           html: `<div class="swal2-detail">
             <div class="swal2-detail-row"><span>Port</span><b>${esc(String(data.port))}</b></div>
             <div class="swal2-detail-row"><span>Via</span><b>${esc(viaName)}</b></div>
@@ -1245,10 +1245,10 @@
         });
         await loadPorts();
       } catch (e) {
-        const message = /metode link publik tidak valid/i.test(e.message)
-          ? 'Server masih memakai versi provider lama. Restart npm run dev/VySSH, lalu muat ulang dashboard.'
+        const message = /invalid public link method/i.test(e.message)
+          ? 'The server is still running an old provider version. Restart npm run dev / vyssh, then reload the dashboard.'
           : e.message;
-        await notifyError('Gagal menambah port', message);
+        await notifyError('Failed to add port', message);
       } finally {
         addPortButton.disabled = false;
         addPortButton.innerHTML = addPortButtonHtml;
@@ -1261,11 +1261,11 @@
       const port = Number(btn.dataset.removePort);
       const confirm = await notify({
         icon: 'warning',
-        title: 'Hapus port dari daftar publik?',
-        text: `Link port ${port} akan dihapus dan tunnel terkait dihentikan. Proses di server tetap berjalan.`,
+        title: 'Remove port from the public list?',
+        text: `The link for port ${port} will be removed and its tunnel stopped. The process on the server keeps running.`,
         showCancelButton: true,
-        confirmButtonText: 'Hapus port',
-        cancelButtonText: 'Batal',
+        confirmButtonText: 'Remove port',
+        cancelButtonText: 'Cancel',
         confirmButtonColor: '#e11d48'
       });
       if (!confirm.isConfirmed) return;
@@ -1276,11 +1276,11 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ port })
         });
-        if (!data.ok) throw new Error(data.message || 'Gagal menghapus port');
+        if (!data.ok) throw new Error(data.message || 'Failed to remove port');
         await notify({ icon: 'success', title: 'Port dihapus', text: data.message, timer: 1500, showConfirmButton: false });
         await loadPorts();
       } catch (err) {
-        notifyError('Gagal menghapus port', err.message);
+        notifyError('Failed to remove port', err.message);
       }
     });
 
@@ -1290,12 +1290,12 @@
       const port = Number(btn.dataset.stopTunnel);
       const confirm = await notify({
         icon: 'warning',
-        title: 'Hentikan tunnel?',
-        text: `Link publik untuk port ${port} akan berhenti.`,
+        title: 'Stop tunnel?',
+        text: `The public link for port ${port} will stop.`,
         showCancelButton: true,
-        confirmButtonText: 'Hentikan',
+        confirmButtonText: 'Stop',
         confirmButtonColor: '#e11d48',
-        cancelButtonText: 'Batal'
+        cancelButtonText: 'Cancel'
       });
       if (!confirm.isConfirmed) return;
       try {
@@ -1304,11 +1304,11 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ port })
         });
-        if (!data.ok) throw new Error(data.message || 'Gagal menghentikan tunnel');
+        if (!data.ok) throw new Error(data.message || 'Failed to stop tunnel');
         notify({ icon: 'success', title: 'Tunnel dihentikan', text: data.message, timer: 1500, showConfirmButton: false });
         await loadPorts();
       } catch (err) {
-        notifyError('Gagal', err.message);
+        notifyError('Failed', err.message);
       }
     });
 
@@ -1321,7 +1321,7 @@
         icon.className = 'fa-solid fa-check';
         setTimeout(() => { icon.className = 'fa-regular fa-copy'; }, 1200);
       } catch (_) {
-        notifyError('Gagal menyalin', 'Salin link secara manual.');
+        notifyError('Failed to copy', 'Copy the link manually.');
       }
     });
 
@@ -1363,7 +1363,7 @@
       const baseline = height - padY;
       const max = Math.max(1, ...list.map((b) => Number(b.total) || 0));
 
-      // Line chart yang menempel dan tumbuh dari bawah, seperti chart CPU/signal.
+      // Area line chart anchored to the bottom, like the CPU/signal charts.
       const toPoints = (pick) => list.map((bucket, i) => {
         const value = Math.max(0, Number(pick(bucket)) || 0) / max;
         return {
@@ -1372,7 +1372,7 @@
         };
       });
 
-      // Kurva bezier (Catmull-Rom) supaya garis halus seperti chart saham.
+      // Bezier curve (Catmull-Rom) so the line is smooth like a stock chart.
       function curveTo(points) {
         if (points.length < 2) {
           if (points.length) ctx.lineTo(points[0].x, points[0].y);
@@ -1440,8 +1440,8 @@
       lines.forEach((line) => { if (counts[line.level] !== undefined) counts[line.level] += 1; });
       const visible = lines.filter((line) => logsFilter === 'all' || line.level === logsFilter);
 
-      $('logsMeta').textContent = `${data?.file || 'app.log'} · ${lines.length} baris dimuat`;
-      $('logsCount').textContent = `${visible.length} baris`;
+      $('logsMeta').textContent = `${data?.file || 'app.log'} · ${lines.length} lines loaded`;
+      $('logsCount').textContent = `${visible.length} lines`;
       $('logsStats').innerHTML = [
         { label: 'Total', value: lines.length, cls: '' },
         { label: 'Info', value: counts.info + counts.ok, cls: '' },
@@ -1458,17 +1458,17 @@
               <span class="log-msg">${esc(line.raw)}</span>
             </div>`;
           }).join('')
-        : `<div class="logs-empty"><i class="fa-solid fa-${data?.message ? 'triangle-exclamation' : 'scroll'}"></i><span>${esc(data?.message || (logsFilter === 'all' ? 'Belum ada log.' : `Tidak ada log level ${logsFilter}.`))}</span></div>`;
+        : `<div class="logs-empty"><i class="fa-solid fa-${data?.message ? 'triangle-exclamation' : 'scroll'}"></i><span>${esc(data?.message || (logsFilter === 'all' ? 'No logs yet.' : `No ${logsFilter} log entries.`))}</span></div>`;
 
       drawLogChart(data?.buckets);
     }
 
     async function loadLogs() {
-      $('logsMeta').textContent = 'Memuat...';
+      $('logsMeta').textContent = 'Loading...';
       try {
         const limit = Number($('logsLimit')?.value || 200);
         const data = await requestJson(`/api/logs?lines=${limit}`);
-        if (!data.ok) throw new Error(data.message || 'Gagal memuat log');
+        if (!data.ok) throw new Error(data.message || 'Failed to load logs');
         logsLastData = data;
         renderLogs(data);
       } catch (e) {
@@ -1482,21 +1482,21 @@
     $('clearLogsBtn').onclick = async () => {
       const confirm = await notify({
         icon: 'warning',
-        title: 'Kosongkan log?',
-        text: 'app.log akan dikosongkan. CLI (vyssh logs) juga ikut kosong karena membaca file yang sama.',
+        title: 'Clear logs?',
+        text: 'app.log will be cleared. The CLI (vyssh logs) is cleared too because it reads the same file.',
         showCancelButton: true,
         confirmButtonText: 'Clear logs',
         confirmButtonColor: '#e11d48',
-        cancelButtonText: 'Batal'
+        cancelButtonText: 'Cancel'
       });
       if (!confirm.isConfirmed) return;
       try {
         const data = await requestJson('/api/logs/clear', jsonPost({}));
-        if (!data.ok) throw new Error(data.message || 'Gagal mengosongkan log');
+        if (!data.ok) throw new Error(data.message || 'Failed to clear logs');
         notify({ icon: 'success', title: 'Log dikosongkan', text: data.message, timer: 1500, showConfirmButton: false });
         await loadLogs();
       } catch (err) {
-        notifyError('Gagal clear log', err.message);
+        notifyError('Failed to clear log', err.message);
       }
     };
     if ($('logsLimit')) $('logsLimit').onchange = loadLogs;
@@ -1536,10 +1536,10 @@
     }
 
     async function loadSettings() {
-      setSettingsMsg('Memuat settings...');
+      setSettingsMsg('Loading settings...');
       try {
         const data = await requestJson('/api/settings');
-        if (!data.ok) throw new Error(data.message || 'Gagal memuat settings');
+        if (!data.ok) throw new Error(data.message || 'Failed to load settings');
         const settings = data.settings || {};
         $('setHost').value = settings.SSH_HOST || '';
         $('setPort').value = settings.SSH_PORT || '22';
@@ -1552,7 +1552,7 @@
         ngrokTokenSaved = settings.NGROK_AUTHTOKEN === '***';
         $('setNgrokToken').value = '';
         $('setNgrokToken').placeholder = ngrokTokenSaved
-          ? 'Token tersimpan · isi untuk mengganti'
+          ? 'Token stored · type to replace'
           : 'Masukkan authtoken Ngrok';
         syncNoAuthUi();
         setSettingsMsg('Settings dimuat.', 'success');
@@ -1565,11 +1565,11 @@
 
     async function loadProjectNgrokStatus() {
       const data = await requestJson('/api/ngrok/project');
-      if (!data.ok) throw new Error(data.message || 'Gagal memuat status Ngrok');
+      if (!data.ok) throw new Error(data.message || 'Failed to load Ngrok status');
       const button = $('projectNgrokBtn');
       const link = $('projectNgrokUrl');
       if (data.connected) {
-        $('projectNgrokStatus').textContent = `Dashboard terhubung · port ${data.port} · Basic Auth aktif`;
+        $('projectNgrokStatus').textContent = `Dashboard connected · port ${data.port} · Basic Auth on`;
         link.href = data.url;
         link.textContent = data.url;
         link.classList.remove('hidden');
@@ -1577,9 +1577,9 @@
         button.classList.add('btn-danger');
         button.innerHTML = '<i class="fa-solid fa-link-slash"></i> <span>Disconnect</span>';
         button.dataset.connected = 'true';
-        button.title = 'Putuskan Ngrok project';
+        button.title = 'Disconnect project Ngrok';
       } else {
-        $('projectNgrokStatus').textContent = 'Dashboard belum terhubung';
+        $('projectNgrokStatus').textContent = 'Dashboard not connected';
         link.removeAttribute('href');
         link.textContent = '';
         link.classList.add('hidden');
@@ -1597,11 +1597,11 @@
       button.disabled = true;
       button.innerHTML = disconnect
         ? '<i class="fa-solid fa-link-slash"></i> <span>Memutuskan...</span>'
-        : '<i class="fa-solid fa-link"></i> <span>Menghubungkan...</span>';
+        : '<i class="fa-solid fa-link"></i> <span>Connecting...</span>';
       try {
         if (disconnect) {
           const data = await requestJson('/api/ngrok/project/disconnect', { method: 'POST' });
-          if (!data.ok) throw new Error(data.message || 'Gagal memutus Ngrok');
+          if (!data.ok) throw new Error(data.message || 'Failed to disconnect Ngrok');
           await loadProjectNgrokStatus();
           await loadPorts();
           await notify({ icon: 'success', title: 'Tunnel diputus', text: data.message, timer: 1600, showConfirmButton: false });
@@ -1609,12 +1609,12 @@
         }
 
         const data = await requestJson('/api/ngrok/project/connect', { method: 'POST' });
-        if (!data.ok) throw new Error(data.message || 'Gagal menghubungkan Ngrok');
+        if (!data.ok) throw new Error(data.message || 'Failed to connect Ngrok');
         await loadProjectNgrokStatus();
         await loadPorts();
         await notify({
           icon: 'success',
-          title: 'Project terhubung ke Ngrok',
+          title: 'Project connected to Ngrok',
           html: `<div class="swal2-detail">
             <div class="swal2-detail-row"><span>URL publik</span><b><a href="${esc(data.url)}" rel="noopener noreferrer" target="_blank">${esc(data.url)}</a></b></div>
             <div class="swal2-detail-row"><span>Port project</span><b>${esc(String(data.port))}</b></div>
@@ -1623,7 +1623,7 @@
           </div>`
         });
       } catch (e) {
-        await notifyError('Ngrok project gagal', e.message);
+        await notifyError('Ngrok project failed', e.message);
       } finally {
         button.disabled = false;
         await loadProjectNgrokStatus().catch(() => {});
@@ -1633,8 +1633,8 @@
     async function saveSettings() {
       const button = $('saveSettingsBtn');
       const ngrokToken = $('setNgrokToken').value.trim();
-      setBusy(button, true, 'Menyimpan...');
-      setSettingsMsg('Menyimpan dan menghubungkan SSH...');
+      setBusy(button, true, 'Saving...');
+      setSettingsMsg('Saving and connecting SSH...');
       try {
         const data = await requestJson('/api/settings', jsonPost({
           SSH_HOST: $('setHost').value.trim(),
@@ -1647,39 +1647,39 @@
           ADMIN_API_KEY: $('setApiKey').value.trim(),
           NGROK_AUTHTOKEN: ngrokToken || (ngrokTokenSaved ? '***' : '')
         }));
-        if (!data.ok) throw new Error(data.message || 'Gagal menyimpan');
+        if (!data.ok) throw new Error(data.message || 'Failed to save');
         if (ngrokToken) {
           ngrokTokenSaved = true;
           $('setNgrokToken').value = '';
         }
         $('setNgrokToken').placeholder = ngrokTokenSaved
-          ? 'Token tersimpan · isi untuk mengganti'
+          ? 'Token stored · type to replace'
           : 'Masukkan authtoken Ngrok';
         if (data.status) setStatusUi(data.status);
         setSettingsMsg(data.message || 'Tersimpan.', data.sshOk ? 'success' : 'error');
         await notify({
           icon: data.sshOk ? 'success' : 'warning',
-          title: data.sshOk ? 'Terhubung' : 'Tersimpan',
-          text: data.message || 'Settings disimpan',
+          title: data.sshOk ? 'Connected' : 'Tersimpan',
+          text: data.message || 'Settings saved',
           timer: data.sshOk ? 1500 : 3000,
           showConfirmButton: !data.sshOk
         });
       } catch (e) {
         setSettingsMsg('Error: ' + e.message, 'error');
-        await notifyError('Gagal', e.message);
+        await notifyError('Failed', e.message);
       } finally {
         setBusy(button, false);
       }
     }
 
     function authLabel(mode) {
-      return ({ 'private-key': 'Private Key', 'password': 'Password', 'no-auth': 'No Auth (token)', 'none': 'Belum diisi' })[mode] || mode || '-';
+      return ({ 'private-key': 'Private Key', 'password': 'Password', 'no-auth': 'No Auth (token)', 'none': 'Not set' })[mode] || mode || '-';
     }
 
     async function testSshConnection() {
       const button = $('testConnBtn');
-      setBusy(button, true, 'Menguji...');
-      setSettingsMsg('Menguji koneksi SSH...');
+      setBusy(button, true, 'Testing...');
+      setSettingsMsg('Testing SSH connection...');
       try {
         const data = await requestJson('/ssh/test', jsonPost({
           SSH_HOST: $('setHost').value.trim(),
@@ -1692,41 +1692,41 @@
 
         const ok = !!data.ok;
         const rows = [
-          { label: 'Status', value: ok ? 'Terhubung' : 'Gagal', cls: ok ? 'is-ok' : 'is-error' },
+          { label: 'Status', value: ok ? 'Connected' : 'Failed', cls: ok ? 'is-ok' : 'is-error' },
           { label: 'Host', value: `${data.host || '-'}:${data.port || '-'}` },
           { label: 'User / Token', value: data.username || '-' },
-          { label: 'Metode Auth', value: authLabel(data.authMode) },
+          { label: 'Auth method', value: authLabel(data.authMode) },
           { label: 'Latency', value: data.latencyMs != null ? `${data.latencyMs} ms` : '-' },
-          { label: 'Shell', value: ok ? (data.shellOk ? 'OK (exec)' : 'Terhubung') : '-' },
-          { label: 'Waktu', value: new Date(data.timestamp || Date.now()).toLocaleString() }
+          { label: 'Shell', value: ok ? (data.shellOk ? 'OK (exec)' : 'Connected') : '-' },
+          { label: 'Time', value: new Date(data.timestamp || Date.now()).toLocaleString() }
         ];
         if (!ok && data.error) rows.push({ label: 'Error', value: data.error, cls: 'is-error' });
 
-        setSettingsMsg(data.message || (ok ? 'Koneksi berhasil.' : 'Koneksi gagal.'), ok ? 'success' : 'error');
+        setSettingsMsg(data.message || (ok ? 'Connection successful.' : 'Connection failed.'), ok ? 'success' : 'error');
         await notify({
           icon: ok ? 'success' : 'error',
-          title: ok ? 'Koneksi Berhasil' : 'Koneksi Gagal',
+          title: ok ? 'Connection Successful' : 'Connection Failed',
           html: `<div class="swal2-detail">${rows.map((r) => `<div class="swal2-detail-row ${r.cls || ''}"><span>${esc(r.label)}</span><b>${esc(r.value)}</b></div>`).join('')}</div>`,
-          confirmButtonText: 'Tutup',
+          confirmButtonText: 'Close',
           confirmButtonColor: ok ? '#b8b8b8' : '#e11d48'
         });
       } catch (e) {
         setSettingsMsg('Error: ' + e.message, 'error');
-        await notifyError('Koneksi Gagal', e.message);
+        await notifyError('Connection Failed', e.message);
       } finally {
         setBusy(button, false);
       }
     }
 
     async function resetSetup() {
-      const result = await notify({ icon: 'warning', title: 'Reset setup?', text: 'Semua pengaturan koneksi akan dikosongkan.', showCancelButton: true, confirmButtonText: 'Reset', confirmButtonColor: '#e11d48' });
+      const result = await notify({ icon: 'warning', title: 'Reset setup?', text: 'All connection settings will be cleared.', showCancelButton: true, confirmButtonText: 'Reset', confirmButtonColor: '#e11d48' });
       if (!result.isConfirmed) return;
       const button = $('resetSettingsBtn');
       setBusy(button, true, 'Mereset...');
       setSettingsMsg('Mereset setup...');
       try {
         const data = await requestJson('/api/settings/reset', { method: 'POST' });
-        if (!data.ok) throw new Error(data.message || 'Gagal reset');
+        if (!data.ok) throw new Error(data.message || 'Reset failed');
         ['setHost', 'setPort', 'setUser', 'setPass', 'setKeyPath', 'setAppPort', 'setApiKey', 'setNgrokToken'].forEach((id) => { $(id).value = ''; });
         ngrokTokenSaved = false;
         $('setNgrokToken').placeholder = 'Masukkan authtoken Ngrok';
@@ -1734,10 +1734,10 @@
         syncNoAuthUi();
         if (data.status) setStatusUi(data.status);
         setSettingsMsg(data.message || 'Setup direset.', 'success');
-        notify({ icon: 'success', title: 'Direset', text: data.message || 'Semua field dikosongkan', timer: 1500, showConfirmButton: false });
+        notify({ icon: 'success', title: 'Direset', text: data.message || 'All fields cleared', timer: 1500, showConfirmButton: false });
       } catch (e) {
         setSettingsMsg('Error: ' + e.message, 'error');
-        notifyError('Gagal reset', e.message);
+        notifyError('Reset failed', e.message);
       } finally {
         setBusy(button, false);
       }
@@ -1755,7 +1755,7 @@
         const show = input.type === 'password';
         input.type = show ? 'text' : 'password';
         button.querySelector('i').className = show ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye';
-        button.setAttribute('aria-label', show ? 'Sembunyikan' : 'Tampilkan');
+        button.setAttribute('aria-label', show ? 'Hide' : 'Show');
       };
     });
     $('setNoAuth').onchange = syncNoAuthUi;
@@ -1766,4 +1766,4 @@
     setInterval(loadSystem, 10000);
     loadTerminalSessions()
       .then(() => connectTerminal(false))
-      .catch((error) => setTermStatus(error.message || 'Gagal memuat sesi terminal', '#ef4444'));
+      .catch((error) => setTermStatus(error.message || 'Failed to load terminal session', '#ef4444'));

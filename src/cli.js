@@ -363,7 +363,7 @@ function truncate(text, max) {
   return s.length > max ? s.slice(0, Math.max(max - 1, 0)) + "…" : s;
 }
 
-// Potong di batas kata bila memungkinkan supaya teks tidak terputus di tengah kata.
+// Cut at a word boundary when possible so text is not split mid-word.
 function truncateWords(text, max) {
   const s = String(text || "");
   if (s.length <= max) return s;
@@ -718,7 +718,7 @@ function buildCards(state) {
     },
     {
       name: "SSH Connection",
-      // Alamat host/user SSH tidak ditampilkan, cukup status aman.
+      // SSH host/user details are not shown; only a safe status is displayed.
       target: ssh.host ? "Encrypted tunnel" : "-",
       metric: sshAvg === null ? "-" : `~${sshAvg}ms`,
       status: sshStatus,
@@ -853,7 +853,7 @@ function kvTable(title, rows, width) {
 function buildInfoTables(state, cols) {
   const sys = state.system;
   const ssh = state.ssh || {};
-  // Detail identitas (hostname, user, alamat host, port) tidak ditampilkan.
+  // Identity details (hostname, user, host address, port) are not displayed.
   const sshHist = (state.hist && state.hist.ssh) || [];
   let sshStatusText;
   if (!ssh.host) sshStatusText = "Not configured";
@@ -932,7 +932,7 @@ function buildDetail(state, height) {
 function buildLogContent(state, width, height) {
   const innerW = Math.max(width - 3, 10);
   const colLevelW = 5;
-  // Sisakan 1 spasi di kanan supaya pesan tidak menempel ke garis bingkai.
+  // Keep 1 space on the right so messages do not touch the frame line.
   const msgW = Math.max(innerW - colLevelW - 4, 4);
   const content = [];
   content.push(
@@ -993,7 +993,7 @@ function buildHeader(state, cols, level, cards) {
   let headLeft =
     " " + bold(gradient("VYSSH", GRADIENT_START, GRADIENT_END)) + dim("  Monitor") + (level === 0 ? C.muted(` v${pkg.version}`) : "");
   let headRight = pill(overall.label, overall.kind) + " " + C.muted(formatClock()) + " ";
-  // Terminal sempit: buang elemen satu per satu agar baris tidak melebihi lebar layar.
+  // Narrow terminal: drop elements one by one so the line never exceeds the screen width.
   if (visibleLen(headLeft) + visibleLen(headRight) + 1 > cols) {
     headLeft = " " + bold(gradient("VYSSH", GRADIENT_START, GRADIENT_END));
   }
@@ -1219,8 +1219,8 @@ async function terminate(pid) {
   }
 }
 
-// Kumpulkan semua proses server background: PID di app.pid + proses lain
-// yang masih menjalankan src/server.js (mis. dari start -b sebelumnya).
+// Collect all background server processes: PID in app.pid + any other process
+// still running src/server.js (e.g. from a previous start -b).
 function isThisProjectProcess(pid) {
   try {
     if (process.platform !== "win32") {
@@ -1259,9 +1259,9 @@ function findServerPids() {
         const comm = m[2];
         const args = m[3];
         if (pid === process.pid) continue;
-        // Harus benar-benar proses node (bukan shell yang menyebut nama file).
+        // Must be an actual node process (not a shell that merely mentions the file name).
         if (!/^(?:\S*\/)?node(?:js)?(?:\s|$)/i.test(args)) continue;
-        // Abaikan `node -e "..."` yang kebetulan menyebut src/server.js.
+        // Skip `node -e "..."` that happens to mention src/server.js.
         if (/(?:^|\s)(?:-e|--eval)(?:\s|$)/.test(args)) continue;
         if (!/(?:^|\s)[^\s]*src[\\/]server\.js(?:\s|$)/.test(args)) continue;
         if (!isThisProjectProcess(pid)) continue;

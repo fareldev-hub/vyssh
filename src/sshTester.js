@@ -2,8 +2,8 @@ const { Client } = require("ssh2");
 const { buildSshAuth } = require("./sshAuth");
 
 /**
- * Uji koneksi SSH sekali jalan (tanpa memutus koneksi aktif & tanpa auto-reconnect).
- * Mengembalikan: { ok, latencyMs, host, port, username, shellOk, error, timestamp }
+ * One-shot SSH connection test (without dropping the active connection & without auto-reconnect).
+ * Returns: { ok, latencyMs, host, port, username, shellOk, error, timestamp }
  */
 function testSshConnection(config, options = {}) {
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
@@ -31,11 +31,11 @@ function testSshConnection(config, options = {}) {
     };
 
     const timer = setTimeout(() => {
-      finish({ ok: false, error: `Timeout setelah ${Math.round(timeoutMs / 1000)} detik` });
+      finish({ ok: false, error: `Timeout after ${Math.round(timeoutMs / 1000)} seconds` });
     }, timeoutMs);
 
     client.on("ready", () => {
-      // Verifikasi eksekusi command ringan (beberapa server menonaktifkan exec)
+      // Verify light command execution (some servers disable exec)
       client.exec("echo vyssh-ok", (err, stream) => {
         if (err) return finish({ ok: true, shellOk: false });
         let out = "";
@@ -50,7 +50,7 @@ function testSshConnection(config, options = {}) {
     });
 
     client.on("close", () => {
-      finish({ ok: false, error: "Koneksi ditutup oleh server" });
+      finish({ ok: false, error: "Connection closed by the server" });
     });
 
     try {

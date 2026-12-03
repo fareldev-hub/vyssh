@@ -1,10 +1,10 @@
 "use strict";
 
-// Tunnel port remote memakai Ngrok pada host SSH; Add Port dapat menerima token
-// atau memakai authtoken default yang sudah tersimpan pada host.
+// Remote port tunnel using Ngrok on the SSH host; Add Port can accept a token
+// or use the default authtoken already stored on the host.
 //
-// Semua proses dijalankan di remote dengan `nohup ... &` agar tetap hidup
-// setelah kanal exec SSH selesai.
+// All processes are run on the remote with `nohup ... &` so they stay alive
+// after the SSH exec channel finishes.
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const shellQuote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
@@ -22,7 +22,7 @@ class TunnelManager {
     return this.sshManager.exec(cmd, { timeout });
   }
 
-  // Deteksi tool di remote (di-cache 5 menit)
+  // Detect tools on the remote (cached for 5 minutes)
   async detectTools(force = false) {
     if (!force && this.toolsCache && Date.now() - this.toolsCache.at < TOOLS_CACHE_MS) {
       return this.toolsCache;
@@ -62,7 +62,7 @@ class TunnelManager {
       'case "$(uname -m)" in',
       '  aarch64|arm64) URL="https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-arm64.tgz" ;;',
       '  x86_64|amd64) URL="https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-amd64.tgz" ;;',
-      '  *) echo "Arsitektur server belum didukung installer otomatis" >&2; exit 1 ;;',
+      '  *) echo "Server architecture is not yet supported by the automatic installer" >&2; exit 1 ;;',
       'esac',
       'curl -fsSL --retry 2 --connect-timeout 15 "$URL" -o "$HOME/.local/bin/ngrok.tgz"',
       'tar -xzf "$HOME/.local/bin/ngrok.tgz" -C "$HOME/.local/bin" ngrok',
@@ -73,25 +73,25 @@ class TunnelManager {
     const result = await this.exec(script, 180000);
     const bin = String(result.stdout || "").trim().split(/\r?\n/).pop();
     if (result.code !== 0 || !bin || !bin.endsWith("/ngrok")) {
-      throw new Error("Gagal memasang Ngrok otomatis pada server SSH");
+      throw new Error("Failed to install Ngrok automatically on the SSH server");
     }
     this.toolsCache = null;
     return bin;
   }
 
-  // Mulai tunnel untuk port. Mengembalikan { ok, url, pid, logFile, provider }.
+  // Start a tunnel for a port. Returns { ok, url, pid, logFile, provider }.
   async startTunnel({ port, provider, ngrokToken }) {
     const n = Number(port);
     if (!Number.isInteger(n) || n < 1 || n > 65535) {
-      throw new Error("Port tidak valid (1-65535)");
+      throw new Error("Invalid port (1-65535)");
     }
 
-    if (provider !== "ngrok") throw new Error(`Provider tunnel tidak dikenal: ${provider}`);
+    if (provider !== "ngrok") throw new Error(`Unknown tunnel provider: ${provider}`);
 
     const tools = await this.detectTools(true);
     const token = String(ngrokToken || "").trim();
     if (!token && !tools.ngrokTokenFile) {
-      throw new Error("Token Ngrok tidak diisi dan token default belum tersimpan di server SSH");
+      throw new Error("Ngrok token is empty and the default token is not yet stored on the SSH server");
     }
     const bin = await this.ensureNgrok();
     if (token) {
@@ -99,7 +99,7 @@ class TunnelManager {
         `${shellQuote(bin)} config add-authtoken ${shellQuote(token)} >/dev/null 2>&1`,
         20000
       );
-      if (configured.code !== 0) throw new Error("Ngrok menolak token yang diberikan");
+      if (configured.code !== 0) throw new Error("Ngrok rejected the provided token");
     }
 
     const log = `/tmp/vyssh-ngrok-${n}.log`;
@@ -132,7 +132,7 @@ class TunnelManager {
         url = String(logResult.stdout || "").trim();
       }
       if (url) {
-        this.logger.info(`[Tunnel] Ngrok aktif untuk port ${n} (pid ${pid})`);
+        this.logger.info(`[Tunnel] Ngrok active for port ${n} (pid ${pid})`);
         return { ok: true, url, pid, logFile: log, provider: "ngrok" };
       }
       if (pid && !(await this.isAlive(pid))) break;
@@ -143,7 +143,7 @@ class TunnelManager {
       pid,
       logFile: log,
       provider: "ngrok",
-      message: "URL Ngrok belum muncul — periksa token dan log remote"
+      message: "Ngrok URL has not appeared yet — check the token and remote log"
     };
   }
 
@@ -157,7 +157,7 @@ class TunnelManager {
     }
   }
 
-  // Set pid yang masih hidup (untuk memvalidasi state di config)
+  // PIDs that are still alive (to validate state in config)
   async alivePids(pids) {
     const list = (pids || []).map(Number).filter((p) => Number.isInteger(p) && p > 0);
     if (!list.length) return new Set();
@@ -173,7 +173,7 @@ class TunnelManager {
       }
       return alive;
     } catch (_) {
-      return new Set(); // gagal cek → anggap mati (tampil fallback direct)
+      return new Set(); // check failed → assume dead (show direct fallback)
     }
   }
 
@@ -181,7 +181,7 @@ class TunnelManager {
     const p = Number(pid);
     if (!Number.isInteger(p) || p <= 0) return false;
     await this.exec(`kill ${p} 2>/dev/null; sleep 1; kill -9 ${p} 2>/dev/null; true`, 12000);
-    this.logger.info(`[Tunnel] Tunnel pid ${p} dihentikan`);
+    this.logger.info(`[Tunnel] Tunnel pid ${p} stopped`);
     return true;
   }
 }

@@ -1,11 +1,12 @@
-// Sesi terminal SSH yang menetap di sisi server.
+// SSH terminal session that persists on the server side.
 //
-// - Satu shell (PTY) dibuka lewat SSHManager dan TIDAK ditutup saat klien
-//   WebSocket pergi, sehingga reload halaman / putus sebentar tidak
-//   menghilangkan sesi.
-// - Semua keluaran disimpan pada buffer (scrollback) dan dikirim ulang
-//   (replay) ke klien yang menyambung ulang.
-// - Sesi hanya berakhir bila SSH-nya putus atau pengguna meminta sesi baru.
+// - One shell (PTY) is opened through SSHManager and is NOT closed when the
+//   WebSocket client goes away, so a page reload / brief disconnect does not
+//   lose the session.
+// - All output is stored in a buffer (scrollback) and replayed to clients
+//   that reconnect.
+// - The session only ends when its SSH disconnects or the user requests a
+//   new session.
 
 const MAX_BUFFER_CHARS = 150000;
 
@@ -31,9 +32,9 @@ class TerminalSession {
     return Boolean(this.stream);
   }
 
-  // Buka shell bila belum ada; klien yang menyambung ulang memakai sesi yang sama.
+  // Open the shell if none exists yet; reconnecting clients use the same session.
   open() {
-    if (this.closed) return Promise.reject(new Error("Sesi terminal sudah ditutup"));
+    if (this.closed) return Promise.reject(new Error("Terminal session already closed"));
     if (this.stream) return Promise.resolve(this.stream);
     if (this.pending) return this.pending;
 
@@ -42,7 +43,7 @@ class TerminalSession {
       .then((stream) => {
         if (this.closed) {
           stream.destroy();
-          throw new Error("Sesi terminal sudah ditutup");
+          throw new Error("Terminal session already closed");
         }
         this.stream = stream;
         this.createdAt = Date.now();
@@ -67,12 +68,12 @@ class TerminalSession {
         });
 
         if (this.buffer) {
-          const note = "\r\n\x1b[2m[SES] Sesi baru dibuat — riwayat sebelumnya tetap tersimpan.\x1b[0m\r\n";
+          const note = "\r\n\x1b[2m[SES] New session created — previous history is kept.\x1b[0m\r\n";
           this.push(note);
           this.broadcast(note);
         }
 
-        this.logger.info("[Terminal] Sesi terminal dibuka");
+        this.logger.info("[Terminal] Terminal session opened");
         return stream;
       })
       .finally(() => {
@@ -101,15 +102,15 @@ class TerminalSession {
     }
   }
 
-  // Sambungkan satu klien WebSocket: kirim scrollback dulu, lalu daftarkan.
+  // Connect one WebSocket client: send the scrollback first, then register it.
   async attach(ws) {
     try {
       await this.open();
     } catch (err) {
-      this.logger.error("[Terminal] Gagal membuka shell:", err.message);
+      this.logger.error("[Terminal] Failed to open shell:", err.message);
       if (ws.readyState === 1) {
         try {
-          ws.send("\r\n[SSH ERROR] Koneksi gagal\r\n");
+          ws.send("\r\n[SSH ERROR] Connection failed\r\n");
           ws.close();
         } catch (_) {}
       }
@@ -124,15 +125,15 @@ class TerminalSession {
     }
     this.clients.add(ws);
     this.logger.info(
-      `[Terminal] Klien terpasang (${this.clients.size} aktif, sesi ${this.isAlive ? "berjalan" : "mati"})`
+      `[Terminal] Client attached (${this.clients.size} active, session ${this.isAlive ? "running" : "dead"})`
     );
     return true;
   }
 
   detach(ws) {
     if (!this.clients.delete(ws)) return;
-    // Sesi sengaja tidak ditutup: menunggu klien berikutnya (reload halaman).
-    this.logger.info(`[Terminal] Klien lepas (${this.clients.size} aktif, sesi tetap tersimpan)`);
+    // The session is intentionally not closed: waiting for the next client (page reload).
+    this.logger.info(`[Terminal] Client detached (${this.clients.size} active, session kept)`);
   }
 
   write(text) {
@@ -153,8 +154,8 @@ class TerminalSession {
     this.buffer = "";
   }
 
-  // PID shell sesi terminal (dipakai untuk menyaring port agar hanya proses
-  // yang dijalankan dari terminal VySSH yang tampil). Hasil di-cache.
+  // Terminal session shell PID (used to filter ports so only processes
+  // launched from the VySSH terminal are shown). Result is cached.
   async resolveShellPids() {
     if (!this.stream) return [];
     if (this.shellPids.length) return this.shellPids;
@@ -165,10 +166,10 @@ class TerminalSession {
         const pids = await this.sshManager.findShellPids();
         if (Array.isArray(pids) && pids.length && this.stream) {
           this.shellPids = pids;
-          this.logger.info(`[Terminal] PID shell sesi terminal: ${pids.join(", ")}`);
+          this.logger.info(`[Terminal] Terminal session shell PID: ${pids.join(", ")}`);
         }
       } catch (err) {
-        this.logger.warn("[Terminal] Gagal deteksi PID shell:", err.message);
+        this.logger.warn("[Terminal] Failed to detect shell PID:", err.message);
       } finally {
         this.pidProbe = null;
       }
@@ -178,7 +179,7 @@ class TerminalSession {
     return this.pidProbe;
   }
 
-  // Paksa sesi baru (tombol "Sesi baru"): tutup shell lama, buffer dibersihkan.
+  // Force a new session ("New session" button): close the old shell, clear the buffer.
   reset() {
     const stream = this.stream;
     this.stream = null;
@@ -192,9 +193,9 @@ class TerminalSession {
         stream.destroy();
       } catch (_) {}
     }
-    this.buffer = "\r\n\x1b[2m[SES] Sesi baru diminta — terminal dibersihkan.\x1b[0m\r\n";
+    this.buffer = "\r\n\x1b[2m[SES] New session requested — terminal cleared.\x1b[0m\r\n";
     this.broadcast(this.buffer);
-    this.logger.info("[Terminal] Sesi direset oleh pengguna");
+    this.logger.info("[Terminal] Session reset by user");
   }
 
   close() {
@@ -212,21 +213,21 @@ class TerminalSession {
       try { stream.end(); } catch (_) {}
       try { stream.destroy(); } catch (_) {}
     }
-    this.logger.info("[Terminal] Sesi terminal ditutup");
+    this.logger.info("[Terminal] Terminal session closed");
   }
 
-  // Shell berakhir (SSH putus / keluar dari shell): beri tahu klien lalu
-  // tutup koneksi mereka agar UI otomatis mencoba ulang saat SSH kembali.
+  // Shell ends (SSH disconnects / exiting the shell): notify the clients then
+  // close their connections so the UI automatically retries when SSH is back.
   handleEnd(stream) {
     if (this.stream !== stream) return;
     this.stream = null;
     this.createdAt = null;
     this.shellPids = [];
 
-    const note = "\r\n\x1b[2m[SES] Sesi terminal berakhir (SSH terputus). Menyiapkan sesi baru...\x1b[0m\r\n";
+    const note = "\r\n\x1b[2m[SES] Terminal session ended (SSH disconnected). Preparing a new session...\x1b[0m\r\n";
     this.push(note);
     this.broadcast(note);
-    this.logger.warn("[Terminal] Sesi terminal berakhir");
+    this.logger.warn("[Terminal] Terminal session ended");
 
     const sockets = Array.from(this.clients);
     this.clients.clear();
