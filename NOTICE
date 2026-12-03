@@ -1,0 +1,23 @@
+VySSH - Express server untuk menjaga koneksi SSH tetap online
+
+Copyright 2026 fareldev-hub
+
+This product includes software developed by the VySSH project and
+contributors.
+
+Source code: https://github.com/fareldev-hub/vyssh
+
+Third-party components used in this project:
+
+- Express (MIT) - https://expressjs.com/
+- ssh2 (MIT) - https://github.com/mscdex/ssh2
+- dotenv (BSD-2-Clause) - https://github.com/motdotla/dotenv
+- multer (MIT) - https://github.com/expressjs/multer
+- ws (MIT) - https://github.com/websockets/ws
+- FontAwesome Free (CC BY 4.0 / OFL / MIT) - https://fontawesome.com/
+- xterm.js (MIT) - https://xtermjs.org/
+- highlight.js (BSD-3-Clause) - https://highlightjs.org/
+- marked (MIT) - https://marked.js.org/
+- SweetAlert2 (MIT) - https://sweetalert2.github.io/
+
+See the LICENSE file for full license terms.

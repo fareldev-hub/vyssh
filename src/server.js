@@ -1,0 +1,1411 @@
+const fs = require("fs");
+const path = require("path");
+const http = require("http");
+const crypto = require("crypto");
+const express = require("express");
+const multer = require("multer");
+const { WebSocket, WebSocketServer } = require("ws");
+const SSHManager = require("./sshManager");
+const TerminalSession = require("./terminalSession");
+const TunnelManager = require("./tunnelManager");
+const ProjectTunnelManager = require("./projectTunnelManager");
+const { removePortRegistration } = require("./portRegistry");
+
+const {
+  DEFAULT_CONFIG,
+  readConfig,
+  writeConfig,
+  maskConfig,
+  unmaskValue,
+  validatePort,
+  validateHost,
+  validateUsername,
+  sanitizeString,
+  buildSshConfig,
+  authMode
+} = require("./config");
+const { testSshConnection } = require("./sshTester");
+
+const LOG_FILE = path.join(__dirname, "../app.log");
+
+function isSafeRelativePath(input) {
+  if (typeof input !== "string" || input.length === 0) return false;
+  const trimmed = input.trim();
+  if (trimmed === "." || trimmed === "/") return true;
+  if (trimmed.includes("..")) return false;
+  if (trimmed.startsWith("/") && trimmed !== "/") return false;
+  const resolved = path.posix.resolve("/", trimmed);
+  return resolved === "/" || resolved.startsWith("/");
+}
+
+function normalizeRemotePath(input) {
+  if (!input || typeof input !== "string") return ".";
+  let p = input.trim();
+  if (!p || p === ".") return ".";
+  p = path.posix.normalize(p);
+  if (p.includes("..")) return null;
+  return p;
+}
+
+const config = readConfig();
+const appPort = validatePort(config.PORT) || 3000;
+
+const sshConfig = buildSshConfig(config);
+
+const app = express();
+app.use(express.json({ limit: "100kb" }));
+app.use((req, res, next) => {
+  res.removeHeader("X-Powered-By");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; connect-src 'self' ws: wss:; img-src 'self' data: https:; font-src 'self' https:;");
+  next();
+});
+
+app.use(express.static(path.join(__dirname, "../public")));
+
+const sshManager = new SSHManager(sshConfig, console);
+const tunnelManager = new TunnelManager(sshManager, console);
+const projectTunnelManager = new ProjectTunnelManager(console);
+
+// ── State tunnel (tersimpan di config.json agar selamat saat server restart) ──
+function readTunnels() {
+  const list = readConfig().TUNNELS;
+  return Array.isArray(list) ? list : [];
+}
+
+function saveTunnels(list) {
+  const cfg = readConfig();
+  cfg.TUNNELS = Array.isArray(list) ? list : [];
+  writeConfig(cfg);
+}
+
+// Simple in-memory rate limiter
+const rateMap = new Map();
+const RATE_WINDOW_MS = 60 * 1000;
+const RATE_MAX = 100;
+
+function rateLimiter(req, res, next) {
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
+  const now = Date.now();
+  if (!rateMap.has(ip)) rateMap.set(ip, []);
+  const times = rateMap.get(ip).filter((t) => now - t < RATE_WINDOW_MS);
+  if (times.length >= RATE_MAX) {
+    return res.status(429).json({ ok: false, message: "Terlalu banyak permintaan, coba lagi nanti" });
+  }
+  times.push(now);
+  rateMap.set(ip, times);
+  next();
+}
+
+function requireAuth(req, res, next) {
+  const apiKey = config.ADMIN_API_KEY;
+  if (!apiKey) return next();
+  const provided = req.headers["x-api-key"] || req.query.api_key || "";
+  if (provided !== apiKey) {
+    return res.status(401).json({ ok: false, message: "Authentication required" });
+  }
+  next();
+}
+
+app.use(rateLimiter);
+
+app.get("/private/web.js", (req, res) => {
+  if (req.get("X-VySSH-Web") !== "1" || req.get("Sec-Fetch-Dest") !== "empty") {
+    return res.redirect(302, "/404.html");
+  }
+  res.setHeader("Cache-Control", "no-store");
+  res.type("application/javascript");
+  res.sendFile(path.join(__dirname, "../private/web.js"));
+});
+
+app.get("/health", (_req, res) => {
+  const status = sshManager.getStatus();
+  const ok = status.status === "connected";
+  res.status(ok ? 200 : 503).json({
+    ok,
+    service: "vyssh",
+    timestamp: new Date().toISOString(),
+    ssh: status
+  });
+});
+
+app.get("/ssh/status", (_req, res) => {
+  res.json(sshManager.getStatus());
+});
+
+// Log server (app.log) dibaca dari ekor file agar ringan, mirip `vyssh logs`.
+app.get("/api/logs", requireAuth, (req, res) => {
+  const limit = Math.max(1, Math.min(500, Number.parseInt(req.query.lines, 10) || 200));
+  let text = "";
+  let fd = null;
+  try {
+    fd = fs.openSync(LOG_FILE, "r");
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, 65536);
+    const buf = Buffer.alloc(len);
+    if (len > 0) fs.readSync(fd, buf, 0, len, size - len);
+    text = buf.toString("utf8");
+  } catch (_) {
+    /* file belum ada */
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch (_) {}
+    }
+  }
+
+  const lines = text.split(/\r?\n/).filter(Boolean).slice(-limit).map((raw, i) => {
+    const clean = raw.replace(/\u001b\[[0-9;]*m/g, "").trimEnd();
+    const lower = clean.toLowerCase();
+    let level = "info";
+    if (/error|fail|fatal|exception|gagal/.test(lower)) level = "error";
+    else if (/warn|warning|perhatian/.test(lower)) level = "warn";
+    else if (/\[ok\]|success|berhasil|connected|terhubung/.test(lower)) level = "ok";
+    const tag = clean.match(/^\[([^\]]{1,12})\]/);
+    const time = clean.match(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?/);
+    return { n: i + 1, raw: clean, level, tag: tag ? tag[1] : "", time: time ? time[0] : "" };
+  });
+
+  const bucketCount = 24;
+  const buckets = Array.from({ length: bucketCount }, () => ({ total: 0, error: 0 }));
+  lines.forEach((line, i) => {
+    const idx = Math.min(bucketCount - 1, Math.floor((i / Math.max(1, lines.length)) * bucketCount));
+    buckets[idx].total += 1;
+    if (line.level === "error") buckets[idx].error += 1;
+  });
+
+  res.json({
+    ok: true,
+    file: path.basename(LOG_FILE),
+    total: lines.length,
+    lines,
+    buckets
+  });
+});
+
+// Kosongkan file log yang sama dengan yang dibaca `vyssh logs` di CLI.
+app.post("/api/logs/clear", requireAuth, (_req, res) => {
+  try {
+    fs.writeFileSync(LOG_FILE, "", "utf8");
+    try { fs.chmodSync(LOG_FILE, 0o600); } catch (_) {}
+    res.json({ ok: true, message: "Log berhasil dikosongkan" });
+  } catch (err) {
+    const message = err && err.message ? err.message : "Gagal mengosongkan log";
+    res.status(500).json({ ok: false, message });
+  }
+});
+
+app.post("/ssh/reconnect", requireAuth, async (_req, res) => {
+  try {
+    await sshManager.stop();
+    const result = await sshManager.start();
+    const status = sshManager.getStatus();
+    res.json({
+      ok: !!result.ok,
+      message: result.ok ? "SSH terhubung" : "Gagal menghubungkan SSH",
+      status
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal reconnect SSH", status: sshManager.getStatus() });
+  }
+});
+
+app.post("/ssh/disconnect", requireAuth, async (_req, res) => {
+  try {
+    await sshManager.stop();
+    res.json({ ok: true, message: "SSH diputus", status: sshManager.getStatus() });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal memutus SSH" });
+  }
+});
+
+// Uji koneksi SSH tanpa menyentuh koneksi yang sedang aktif.
+// Bisa menerima override form (host/port/user/password/key/no-auth) dari UI.
+app.post("/ssh/test", requireAuth, async (req, res) => {
+  try {
+    const saved = readConfig();
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const keys = ["SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH"];
+    const merged = { ...saved };
+
+    for (const k of keys) {
+      if (body[k] === undefined) continue;
+      if (["SSH_PASSWORD", "SSH_PRIVATE_KEY", "SSH_PRIVATE_KEY_PATH"].includes(k)) {
+        merged[k] = unmaskValue(body[k], saved[k]);
+      } else {
+        merged[k] = body[k];
+      }
+    }
+
+    if (merged.SSH_HOST !== undefined) {
+      const h = validateHost(merged.SSH_HOST);
+      if (!h) return res.status(400).json({ ok: false, message: "Host SSH tidak valid" });
+      merged.SSH_HOST = h;
+    }
+    if (merged.SSH_PORT !== undefined) {
+      const p = validatePort(merged.SSH_PORT);
+      if (!p) return res.status(400).json({ ok: false, message: "Port SSH tidak valid" });
+      merged.SSH_PORT = p;
+    }
+    if (merged.SSH_USERNAME !== undefined) {
+      const u = validateUsername(merged.SSH_USERNAME);
+      if (u === null) return res.status(400).json({ ok: false, message: "Username/Token SSH tidak valid" });
+      merged.SSH_USERNAME = u;
+    }
+    if (merged.SSH_PASSWORD !== undefined) merged.SSH_PASSWORD = sanitizeString(merged.SSH_PASSWORD);
+    if (merged.SSH_PRIVATE_KEY_PATH !== undefined) merged.SSH_PRIVATE_KEY_PATH = sanitizeString(merged.SSH_PRIVATE_KEY_PATH);
+    if (merged.SSH_PRIVATE_KEY !== undefined) merged.SSH_PRIVATE_KEY = sanitizeString(merged.SSH_PRIVATE_KEY, 4096);
+    if (merged.SSH_NO_AUTH !== undefined) merged.SSH_NO_AUTH = merged.SSH_NO_AUTH === true || merged.SSH_NO_AUTH === "true";
+
+    const ssh = buildSshConfig(merged);
+    const mode = authMode(merged);
+
+    if (mode === "none") {
+      return res.status(400).json({
+        ok: false,
+        message: "Konfigurasi SSH belum lengkap: isi password, private key, atau aktifkan No Auth"
+      });
+    }
+
+    const result = await testSshConnection(ssh);
+    res.json({
+      ok: result.ok,
+      message: result.ok ? "Koneksi SSH berhasil" : "Koneksi SSH gagal",
+      latencyMs: result.latencyMs,
+      host: result.host,
+      port: result.port,
+      username: result.username,
+      authMode: mode,
+      shellOk: result.shellOk,
+      error: result.error,
+      timestamp: result.timestamp
+    });
+  } catch (err) {
+    const message = err && err.message ? err.message : "Gagal menguji koneksi SSH";
+    res.status(500).json({ ok: false, message });
+  }
+});
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const name = file.originalname || "";
+    const ext = name.split(".").pop().toLowerCase();
+    const allowed = ["txt", "log", "json", "md", "csv", "xml", "yaml", "yml", "sh", "py", "js", "ts", "html", "css", "jpg", "jpeg", "png", "gif", "webp", "pdf", "zip", "tar", "gz"];
+    if (!allowed.includes(ext)) return cb(new Error("Tipe file tidak diizinkan"), false);
+    cb(null, true);
+  }
+});
+
+function sftpReaddir(sftp, dirPath) {
+  return new Promise((resolve, reject) => {
+    sftp.readdir(dirPath, (err, list) => {
+      if (err) return reject(err);
+      resolve(list.map((item) => ({
+        name: item.filename,
+        size: item.attrs.size,
+        mtime: item.attrs.mtime * 1000,
+        isDirectory: item.longname.startsWith("d"),
+        isFile: item.longname.startsWith("-"),
+        longname: item.longname
+      })));
+    });
+  });
+}
+
+function sftpStat(sftp, p) {
+  return new Promise((resolve, reject) => {
+    sftp.stat(p, (err, stats) => (err ? reject(err) : resolve(stats)));
+  });
+}
+
+function sftpMkdir(sftp, p) {
+  return new Promise((resolve, reject) => {
+    sftp.mkdir(p, (err) => (err ? reject(err) : resolve()));
+  });
+}
+
+function sftpRename(sftp, from, to) {
+  return new Promise((resolve, reject) => {
+    sftp.rename(from, to, (err) => (err ? reject(err) : resolve()));
+  });
+}
+
+function sftpUnlink(sftp, p) {
+  return new Promise((resolve, reject) => {
+    sftp.unlink(p, (err) => (err ? reject(err) : resolve()));
+  });
+}
+
+function sftpRmdir(sftp, p) {
+  return new Promise((resolve, reject) => {
+    sftp.rmdir(p, (err) => (err ? reject(err) : resolve()));
+  });
+}
+
+async function sftpDeleteRecursive(sftp, targetPath) {
+  const stats = await sftpStat(sftp, targetPath);
+  if (stats.isDirectory()) {
+    const items = await sftpReaddir(sftp, targetPath);
+    for (const item of items) {
+      if (item.name === "." || item.name === "..") continue;
+      await sftpDeleteRecursive(sftp, path.posix.join(targetPath, item.name));
+    }
+    await sftpRmdir(sftp, targetPath);
+  } else {
+    await sftpUnlink(sftp, targetPath);
+  }
+}
+
+function resolveRemotePath(input) {
+  const normalized = normalizeRemotePath(input);
+  if (normalized === null) throw new Error("Path tidak valid");
+  return normalized;
+}
+
+app.get("/api/files", requireAuth, async (req, res) => {
+  let sftp = null;
+  try {
+    const dirPath = resolveRemotePath(req.query.path || ".");
+    sftp = await sshManager.getSFTP();
+    const items = await sftpReaddir(sftp, dirPath);
+    items.sort((a, b) => {
+      if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    res.json({ ok: true, path: dirPath, items });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal membaca direktori" });
+  } finally {
+    if (sftp) try { sftp.end(); } catch (_) {}
+  }
+});
+
+app.get("/api/files/download", requireAuth, async (req, res) => {
+  let sftp = null;
+  try {
+    const filePath = resolveRemotePath(req.query.path);
+    sftp = await sshManager.getSFTP();
+    const stats = await sftpStat(sftp, filePath);
+    if (stats.isDirectory()) {
+      return res.status(400).json({ ok: false, message: "Path adalah direktori" });
+    }
+    res.setHeader("Content-Disposition", `attachment; filename="${path.posix.basename(filePath)}"`);
+    res.setHeader("Content-Length", stats.size);
+    const stream = sftp.createReadStream(filePath);
+    stream.on("error", (err) => {
+      if (!res.headersSent) res.status(500).json({ ok: false, message: "Gagal mendownload" });
+      else res.end();
+    });
+    stream.pipe(res);
+  } catch (err) {
+    if (sftp) try { sftp.end(); } catch (_) {}
+    if (!res.headersSent) res.status(500).json({ ok: false, message: "Gagal mendownload" });
+  }
+});
+
+app.post("/api/files/upload", requireAuth, upload.single("file"), async (req, res) => {
+  let sftp = null;
+  try {
+    if (!req.file) return res.status(400).json({ ok: false, message: "File wajib diupload (field: file)" });
+    const dirPath = resolveRemotePath(req.query.path || req.body.path || ".");
+    const target = path.posix.join(dirPath, req.file.originalname);
+    sftp = await sshManager.getSFTP();
+    await new Promise((resolve, reject) => {
+      const stream = sftp.createWriteStream(target);
+      stream.on("close", resolve);
+      stream.on("error", reject);
+      stream.end(req.file.buffer);
+    });
+    res.json({ ok: true, path: target });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal mengupload" });
+  } finally {
+    if (sftp) try { sftp.end(); } catch (_) {}
+  }
+});
+
+app.post("/api/files/mkdir", requireAuth, async (req, res) => {
+  let sftp = null;
+  try {
+    const target = resolveRemotePath(req.body?.path);
+    sftp = await sshManager.getSFTP();
+    await sftpMkdir(sftp, target);
+    res.json({ ok: true, path: target });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal membuat folder" });
+  } finally {
+    if (sftp) try { sftp.end(); } catch (_) {}
+  }
+});
+
+app.post("/api/files/delete", requireAuth, async (req, res) => {
+  let sftp = null;
+  try {
+    const target = resolveRemotePath(req.body?.path);
+    const recursive = !!req.body?.recursive;
+    sftp = await sshManager.getSFTP();
+    if (recursive) {
+      await sftpDeleteRecursive(sftp, target);
+    } else {
+      const stats = await sftpStat(sftp, target);
+      if (stats.isDirectory()) await sftpRmdir(sftp, target);
+      else await sftpUnlink(sftp, target);
+    }
+    res.json({ ok: true, path: target });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal menghapus" });
+  } finally {
+    if (sftp) try { sftp.end(); } catch (_) {}
+  }
+});
+
+app.post("/api/files/rename", requireAuth, async (req, res) => {
+  let sftp = null;
+  try {
+    const from = resolveRemotePath(req.body?.from);
+    const to = resolveRemotePath(req.body?.to);
+    sftp = await sshManager.getSFTP();
+    await sftpRename(sftp, from, to);
+    res.json({ ok: true, from, to });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal mengubah nama" });
+  } finally {
+    if (sftp) try { sftp.end(); } catch (_) {}
+  }
+});
+
+function sftpReadFile(sftp, filePath, maxBytes = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    sftp.stat(filePath, (err, stats) => {
+      if (err) return reject(err);
+      if (stats.isDirectory()) return reject(new Error("Path adalah direktori"));
+      if (stats.size > maxBytes) return reject(new Error("File terlalu besar"));
+      const chunks = [];
+      const stream = sftp.createReadStream(filePath);
+      stream.on("data", (c) => chunks.push(c));
+      stream.on("error", reject);
+      stream.on("close", () => resolve({ buffer: Buffer.concat(chunks), size: stats.size }));
+    });
+  });
+}
+
+function sftpWriteFile(sftp, filePath, content) {
+  return new Promise((resolve, reject) => {
+    const stream = sftp.createWriteStream(filePath);
+    stream.on("close", resolve);
+    stream.on("error", reject);
+    stream.end(content, "utf8");
+  });
+}
+
+app.get("/api/files/read", requireAuth, async (req, res) => {
+  let sftp = null;
+  try {
+    const filePath = resolveRemotePath(req.query.path);
+    sftp = await sshManager.getSFTP();
+    const { buffer, size } = await sftpReadFile(sftp, filePath);
+    res.json({ ok: true, path: filePath, size, content: buffer.toString("utf8") });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal membaca file" });
+  } finally {
+    if (sftp) try { sftp.end(); } catch (_) {}
+  }
+});
+
+app.post("/api/files/save", requireAuth, async (req, res) => {
+  let sftp = null;
+  try {
+    const filePath = resolveRemotePath(req.body?.path);
+    const content = typeof req.body?.content === "string" ? req.body.content : "";
+    sftp = await sshManager.getSFTP();
+    await sftpWriteFile(sftp, filePath, content);
+    res.json({ ok: true, path: filePath });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal menyimpan file" });
+  } finally {
+    if (sftp) try { sftp.end(); } catch (_) {}
+  }
+});
+
+function parsePorts(stdout) {
+  const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) return [];
+  const dataLines = lines[0].toLowerCase().includes("netid") || lines[0].toLowerCase().includes("proto") ? lines.slice(1) : lines;
+  return dataLines.map((line) => {
+    const cols = line.split(/\s+/);
+    if (line.match(/^(tcp|udp)\b/i)) {
+      const portMatch = cols[4] ? cols[4].match(/:(\d+)$/) : null;
+      return { proto: cols[0] || "", state: cols[1] || "", local: cols[4] || "", port: portMatch ? portMatch[1] : "", peer: cols[5] || "", process: cols.slice(6).join(" ") || "", raw: line };
+    }
+    if (line.match(/^(tcp6?|udp6?)\b/i)) {
+      const portMatch = cols[3] ? cols[3].match(/:(\d+)$/) : null;
+      return { proto: cols[0] || "", state: cols[5] || "", local: cols[3] || "", port: portMatch ? portMatch[1] : "", peer: cols[4] || "", process: cols[6] || "", raw: line };
+    }
+    return { proto: "", state: "", local: "", port: "", peer: "", process: "", raw: line };
+  });
+}
+
+// ---------- IP publik (hasil deteksi via SSH) + URL publik ----------
+let publicIpCache = null; // { ip, at }
+let publicIpProbe = null;
+const PUBLIC_IP_TTL_MS = 10 * 60 * 1000;
+
+async function getPublicIp() {
+  if (publicIpCache && Date.now() - publicIpCache.at < PUBLIC_IP_TTL_MS) return publicIpCache.ip;
+  if (publicIpProbe) return publicIpProbe;
+  publicIpProbe = (async () => {
+    try {
+      const cmd =
+        "curl -s -4 -m5 ifconfig.me 2>/dev/null || curl -s -4 -m5 api.ipify.org 2>/dev/null || curl -s -4 -m5 icanhazip.com 2>/dev/null || true";
+      const r = await sshManager.exec(cmd, { timeout: 15000 });
+      const ip = String(r.stdout || "").trim().split(/\s+/)[0] || "";
+      if (/^[A-Za-z0-9.:[\]-]+$/.test(ip)) {
+        publicIpCache = { ip, at: Date.now() };
+        return ip;
+      }
+    } catch (_) {
+      /* fallback ke host config */
+    }
+    return sshConfig.host; // fallback: host dari config (bisa hostname)
+  })().finally(() => {
+    publicIpProbe = null;
+  });
+  return publicIpProbe;
+}
+
+function formatPublicUrl(ip, port) {
+  const host = ip.includes(":") && !ip.startsWith("[") ? `[${ip}]` : ip;
+  return `http://${host}:${port}`;
+}
+
+// ---------- Peta parent PID remote (untuk menyaring port milik sesi terminal) ----------
+async function getProcessTree() {
+  const r = await sshManager.exec("ps -eo pid=,ppid=", { timeout: 8000 });
+  const map = new Map();
+  for (const line of String(r.stdout || "").split("\n")) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)$/);
+    if (m) map.set(Number(m[1]), Number(m[2]));
+  }
+  return map;
+}
+
+function isDescendant(pid, ancestor, parents) {
+  let p = Number(pid);
+  const seen = new Set();
+  while (p > 1 && parents.has(p) && !seen.has(p)) {
+    if (p === ancestor) return true;
+    seen.add(p);
+    p = parents.get(p);
+  }
+  return p === ancestor;
+}
+
+function readExposedPorts() {
+  const list = readConfig().EXPOSED_PORTS;
+  return Array.isArray(list) ? list.filter((e) => e && Number(e.port) > 0) : [];
+}
+
+const MAX_TERMINAL_SESSIONS = 8;
+const terminalSessions = new Map();
+let terminalSessionSequence = 0;
+let defaultTerminalSessionId = "";
+
+function createTerminalSession() {
+  terminalSessionSequence += 1;
+  const entry = {
+    id: crypto.randomBytes(12).toString("hex"),
+    name: `Sesi ${terminalSessionSequence}`,
+    createdAt: new Date().toISOString(),
+    session: new TerminalSession(sshManager, console)
+  };
+  terminalSessions.set(entry.id, entry);
+  return entry;
+}
+
+defaultTerminalSessionId = createTerminalSession().id;
+
+function projectTunnelPortEntry() {
+  const projectTunnel = projectTunnelManager.getStatus();
+  if (!projectTunnel.connected) return null;
+  return {
+    proto: "tcp",
+    state: "EXPOSED",
+    local: `127.0.0.1:${projectTunnel.port}`,
+    port: String(projectTunnel.port),
+    peer: "",
+    process: "VySSH project · Ngrok",
+    raw: "",
+    pid: null,
+    host: "127.0.0.1",
+    public: true,
+    url: projectTunnel.url,
+    publicUrl: projectTunnel.url,
+    exposed: true,
+    via: "ngrok",
+    localProject: true
+  };
+}
+
+app.get("/api/terminal/sessions", requireAuth, (_req, res) => {
+  res.json({
+    ok: true,
+    defaultSessionId: defaultTerminalSessionId,
+    sessions: Array.from(terminalSessions.values(), (entry) => ({
+      id: entry.id,
+      name: entry.name,
+      createdAt: entry.createdAt,
+      active: entry.session.isAlive,
+      clients: entry.session.attachedClients
+    }))
+  });
+});
+
+app.post("/api/terminal/sessions", requireAuth, (_req, res) => {
+  if (terminalSessions.size >= MAX_TERMINAL_SESSIONS) {
+    return res.status(409).json({ ok: false, message: `Maksimal ${MAX_TERMINAL_SESSIONS} sesi terminal` });
+  }
+  const entry = createTerminalSession();
+  res.status(201).json({ ok: true, session: { id: entry.id, name: entry.name, createdAt: entry.createdAt } });
+});
+
+app.delete("/api/terminal/sessions/:id", requireAuth, (req, res) => {
+  const entry = terminalSessions.get(req.params.id);
+  if (!entry) return res.status(404).json({ ok: false, message: "Sesi terminal tidak ditemukan" });
+  if (terminalSessions.size <= 1) {
+    return res.status(409).json({ ok: false, message: "Minimal harus ada satu sesi terminal" });
+  }
+  entry.session.close();
+  terminalSessions.delete(entry.id);
+  if (defaultTerminalSessionId === entry.id) defaultTerminalSessionId = terminalSessions.keys().next().value;
+  res.json({ ok: true, defaultSessionId: defaultTerminalSessionId });
+});
+
+app.get("/api/ports", requireAuth, async (_req, res) => {
+  try {
+    const st = sshManager.getStatus ? sshManager.getStatus() : {};
+    if (st.status !== "connected") {
+      const projectPort = projectTunnelPortEntry();
+      return res.json({
+        ok: true,
+        host: sshConfig.host,
+        ports: projectPort ? [projectPort] : [],
+        scope: "all",
+        filterMode: "all",
+        sessionId: defaultTerminalSessionId,
+        message: projectPort ? "SSH not connected · dashboard tersedia lewat Ngrok" : "SSH not connected"
+      });
+    }
+    const cmd = "ss -tunlp 2>/dev/null || netstat -tunlp 2>/dev/null || ss -lntup 2>/dev/null || netstat -lntup 2>/dev/null";
+    const result = await sshManager.exec(cmd, { timeout: 10000 });
+    const output = (result.stdout || "").trim();
+    const host = sshConfig.host;
+
+    const showAllSessions = _req.query.scope === "all";
+    const selectedSession = terminalSessions.get(String(_req.query.sessionId || "")) || terminalSessions.get(defaultTerminalSessionId);
+
+    // PID shell sesi yang dipilih; scope=all sengaja melewati filter ini.
+    let shellPids = [];
+    if (!showAllSessions && selectedSession) {
+      try {
+        shellPids = (await selectedSession.session.resolveShellPids()) || [];
+      } catch (_) {
+        shellPids = [];
+      }
+    }
+
+    let allPorts = parsePorts(output).map((p) => {
+      const port = p.port;
+      const local = p.local || "";
+      const isPublicBind = /^(0\.0\.0\.0|::|\*|\[::\])(?::|$)/.test(local);
+      const isLoopback = /^(127\.0\.0\.1|::1|\[::\])(?::|$)/.test(local);
+      const bindHost = isLoopback ? "127.0.0.1" : host;
+      const url = port ? `http://${bindHost}:${port}` : "";
+      const m = String(p.process || "").match(/pid=(\d+)/);
+      return { ...p, pid: m ? Number(m[1]) : null, host: bindHost, public: isPublicBind, url };
+    });
+
+    // Filter: hanya port yang dijalankan dari sesi yang dipilih, kecuali scope=all.
+    // Bila PID shell belum diketahui (mis. belum ada sesi terminal), tampilkan
+    // semua port dengan penanda agar tetap berguna.
+    let filterMode = "all";
+    if (!showAllSessions && shellPids.length) {
+      try {
+        const parents = await getProcessTree();
+        allPorts = allPorts.filter((p) => p.pid && shellPids.some((sp) => isDescendant(p.pid, sp, parents)));
+        filterMode = "session";
+      } catch (_) {
+        filterMode = "all";
+      }
+    }
+
+    // Port yang didaftarkan lewat fitur "Add Port" selalu tampil
+    const publicIp = await getPublicIp();
+    const exposedList = readExposedPorts();
+
+    // State tunnel: validasi pid masih hidup di remote
+    const tunnels = readTunnels();
+    let alive = new Set();
+    if (tunnels.length) alive = await tunnelManager.alivePids(tunnels.map((t) => t.pid));
+    const liveTunnels = tunnels.filter((t) => alive.has(Number(t.pid)));
+    if (liveTunnels.length !== tunnels.length) saveTunnels(liveTunnels); // buang yang mati
+    const tunnelByPort = new Map(liveTunnels.map((t) => [String(t.port), t]));
+
+    const viaLabel = { ngrok: "Ngrok tunnel" };
+    const exposedPorts = new Set(exposedList.map((e) => String(e.port)));
+    const exposedEntries = exposedList.map((e) => {
+      const port = String(e.port);
+      const tunnel = tunnelByPort.get(port);
+      const via = e.via || (tunnel ? tunnel.provider : "direct");
+      const publicUrl = tunnel ? tunnel.url : formatPublicUrl(publicIp, port);
+      return {
+        proto: "tcp",
+        state: "EXPOSED",
+        local: `0.0.0.0:${port}`,
+        port,
+        peer: "",
+        process: via === "direct" ? "Ditambahkan via dashboard" : (viaLabel[via] || "Tunnel"),
+        raw: "",
+        pid: null,
+        host: publicIp,
+        public: true,
+        url: publicUrl,
+        publicUrl,
+        exposed: true,
+        via,
+        tunnel: tunnel
+          ? { provider: tunnel.provider, pid: tunnel.pid, startedAt: tunnel.startedAt }
+          : null
+      };
+    });
+    const projectPort = projectTunnelPortEntry();
+    const merged = [
+      ...exposedEntries,
+      ...allPorts.filter((p) => !exposedPorts.has(String(p.port))),
+      ...(projectPort ? [projectPort] : [])
+    ];
+    // Beri publicUrl (tunnel bila aktif, atau IP publik hasil deteksi)
+    for (const p of merged) {
+      if (p.port) {
+        if (p.localProject) continue;
+        const tunnel = tunnelByPort.get(String(p.port));
+        if (tunnel) {
+          p.publicUrl = tunnel.url;
+          p.via = tunnel.provider;
+        } else {
+          p.publicUrl = formatPublicUrl(publicIp, p.port);
+        }
+      }
+    }
+
+    // Ketersediaan tool tunnel untuk UI (di-cache 5 menit)
+    let tunnelTools = { ngrok: false, ngrokToken: false };
+    try {
+      const t = await tunnelManager.detectTools();
+      tunnelTools = {
+        ngrok: Boolean(t.ngrok),
+        ngrokToken: Boolean(t.ngrokTokenFile)
+      };
+    } catch (_) {
+      /* remote sibuk → default false */
+    }
+
+    res.json({
+      ok: true,
+      host,
+      publicIp,
+      shellPid: shellPids[0] || null,
+      shellPids,
+      sessionId: selectedSession ? selectedSession.id : defaultTerminalSessionId,
+      scope: showAllSessions ? "all" : "session",
+      filterMode,
+      ports: merged,
+      tunnels: liveTunnels,
+      tunnelTools,
+      raw: output,
+      stderr: (result.stderr || "").trim(),
+      code: result.code
+    });
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    if (/not connected/i.test(msg)) {
+      return res.json({ ok: true, host: sshConfig.host, ports: [], message: "SSH not connected" });
+    }
+    res.status(500).json({ ok: false, message: "Gagal mengambil daftar port" });
+  }
+});
+
+// Daftarkan port remote melalui Ngrok.
+app.post("/api/ports/expose", requireAuth, async (req, res) => {
+  try {
+    const rawPort = req.body && (req.body.port !== undefined ? req.body.port : req.body.portNumber);
+      const port = Number(String(rawPort === undefined ? "" : rawPort).trim()) || 0;
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      return res.status(400).json({ ok: false, message: "Port tidak valid (1-65535)" });
+    }
+
+    const via = String((req.body && req.body.via) || "ngrok").toLowerCase();
+    if (via !== "ngrok") {
+      return res.status(400).json({ ok: false, message: "Metode link publik tidak valid" });
+    }
+
+    let url;
+    let tunnelInfo = null;
+    if (via === "ngrok") {
+      const previousTunnel = readTunnels().find((t) => Number(t.port) === port);
+      if (previousTunnel) await tunnelManager.stopTunnel(previousTunnel.pid);
+      const result = await tunnelManager.startTunnel({
+        port,
+        provider: via,
+          ngrokToken: req.body.ngrokToken || ""
+      });
+      if (!result.ok) {
+        return res.status(502).json({ ok: false, message: result.message || "Gagal memulai tunnel" });
+      }
+      const tunnels = readTunnels().filter((t) => Number(t.port) !== port);
+      tunnels.push({
+        port,
+        provider: via,
+        url: result.url,
+        pid: result.pid,
+        logFile: result.logFile || "",
+        startedAt: new Date().toISOString()
+      });
+      saveTunnels(tunnels);
+      url = result.url;
+      tunnelInfo = { provider: via, pid: result.pid };
+    }
+
+    const current = readExposedPorts();
+    const existing = current.find((e) => Number(e.port) === port);
+    if (!existing) {
+      const updated = [...current, { port, via, createdAt: new Date().toISOString() }];
+      const cfg = readConfig();
+      cfg.EXPOSED_PORTS = updated;
+      writeConfig(cfg);
+      // Perbarui config di memori server (field lain tidak ikut berubah)
+      Object.assign(config, readConfig());
+    } else if (existing.via !== via) {
+      const updated = current.map((e) =>
+        Number(e.port) === port ? { ...e, via, updatedAt: new Date().toISOString() } : e
+      );
+      const cfg = readConfig();
+      cfg.EXPOSED_PORTS = updated;
+      writeConfig(cfg);
+      Object.assign(config, readConfig());
+    }
+
+    res.json({
+      ok: true,
+      port,
+      via,
+      url,
+      tunnel: tunnelInfo,
+      publicIp: await getPublicIp(),
+      message: existing ? "Port sudah terdaftar" : "Port ditambahkan"
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err && err.message ? err.message : "Gagal menambah port" });
+  }
+});
+
+app.get("/api/ngrok/project", requireAuth, (_req, res) => {
+  const status = projectTunnelManager.getStatus();
+  res.json({ ok: true, connected: status.connected, port: status.port, url: status.url });
+});
+
+app.post("/api/ngrok/project/connect", requireAuth, async (_req, res) => {
+  try {
+    const token = readConfig().NGROK_AUTHTOKEN || "";
+    if (!token) return res.status(400).json({ ok: false, message: "Isi Ngrok Authtoken di Settings terlebih dahulu" });
+    const status = await projectTunnelManager.connect(appPort, token);
+    res.json({ ok: true, ...status, message: `Dashboard port ${appPort} terhubung ke Ngrok` });
+  } catch (err) {
+    res.status(502).json({ ok: false, message: err && err.message ? err.message : "Gagal menghubungkan Ngrok" });
+  }
+});
+
+app.post("/api/ngrok/project/disconnect", requireAuth, async (_req, res) => {
+  try {
+    await projectTunnelManager.disconnect();
+    res.json({ ok: true, message: "Tunnel Ngrok dashboard diputus" });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err && err.message ? err.message : "Gagal memutus Ngrok" });
+  }
+});
+
+// Hapus port yang didaftarkan lewat dashboard; tunnel terkait ikut dihentikan.
+app.post("/api/ports/remove", requireAuth, async (req, res) => {
+  try {
+    const port = Number(req.body && req.body.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      return res.status(400).json({ ok: false, message: "Port tidak valid (1-65535)" });
+    }
+
+    const current = readExposedPorts();
+    const { removed, remaining } = removePortRegistration(current, port);
+    if (!removed) {
+      return res.status(404).json({ ok: false, message: "Port tidak ditemukan di daftar publik" });
+    }
+
+    const tunnels = readTunnels();
+    const tunnel = tunnels.find((entry) => Number(entry.port) === port);
+    if (tunnel) await tunnelManager.stopTunnel(tunnel.pid);
+
+    const cfg = readConfig();
+    cfg.EXPOSED_PORTS = remaining;
+    cfg.TUNNELS = tunnels.filter((entry) => Number(entry.port) !== port);
+    writeConfig(cfg);
+    Object.assign(config, readConfig());
+
+    res.json({
+      ok: true,
+      port,
+      tunnelStopped: Boolean(tunnel),
+      message: `Port ${port} dihapus dari daftar publik`
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err && err.message ? err.message : "Gagal menghapus port" });
+  }
+});
+
+// Hentikan tunnel milik suatu port (proses remote di-kill, state dibersihkan)
+app.post("/api/ports/tunnel/stop", requireAuth, async (req, res) => {
+  try {
+    const port = Number(req.body && req.body.port);
+    const tunnels = readTunnels();
+    const t = tunnels.find((x) => Number(x.port) === port);
+    if (!t) {
+      return res.status(404).json({ ok: false, message: "Tidak ada tunnel untuk port ini" });
+    }
+    await tunnelManager.stopTunnel(t.pid);
+    saveTunnels(tunnels.filter((x) => Number(x.port) !== port));
+    res.json({ ok: true, message: `Tunnel port ${port} dihentikan` });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err && err.message ? err.message : "Gagal menghentikan tunnel" });
+  }
+});
+
+function parseSystemInfo(stdout) {
+  const sections = {};
+  let current = "raw";
+  for (const line of stdout.split(/\r?\n/)) {
+    const m = line.match(/^===([A-Z_]+)===$/);
+    if (m) { current = m[1].toLowerCase(); sections[current] = []; continue; }
+    (sections[current] = sections[current] || []).push(line);
+  }
+  const get = (k) => (sections[k] || []).join("\n").trim();
+  const platformRaw = get("platform");
+  const pretty = (platformRaw.match(/PRETTY_NAME="?([^"\n]+)"?/i) || [])[1] || "";
+  const uname = (sections.platform || []).find((l) => l && !l.includes("PRETTY_NAME") && !l.startsWith("===")) || "";
+  const uptimeRaw = get("uptime");
+  const uptimeLine = (sections.uptime || []).find((l) => /up|load/i.test(l)) || "";
+  const procUptime = ((sections.uptime || []).find((l) => /^\d+(\.\d+)?\s+\d+(\.\d+)?/.test(l)) || "").split(/\s+/)[0];
+  let uptimeSeconds = procUptime ? Math.floor(Number(procUptime)) : null;
+  const cpuRaw = get("cpu");
+  const cpuModel = (cpuRaw.match(/Model name:\s*(.+)/i) || [])[1] || (cpuRaw.match(/model name\s*:\s*(.+)/i) || [])[1] || "";
+  let cpuCores = (cpuRaw.match(/CPU\(s\):\s*(\d+)/i) || [])[1] || "";
+  if (!cpuCores) {
+    const numLines = (sections.cpu || []).map((l) => l.trim()).filter((l) => /^\d+$/.test(l)).map(Number);
+    const valid = numLines.find((n) => n > 0);
+    if (valid) cpuCores = String(valid);
+  }
+  const cpuUsageMatch = cpuRaw.match(/Cpu\(s\):\s*([\d.]+)\s*us,\s*([\d.]+)\s*sy/i);
+  const cpuUsage = cpuUsageMatch ? Math.round((parseFloat(cpuUsageMatch[1]) + parseFloat(cpuUsageMatch[2])) * 10) / 10 : null;
+  const memRaw = get("mem");
+  let mem = null;
+  for (const l of (sections.mem || [])) {
+    const m = l.match(/^Mem:\s+(\d+)\s+(\d+)\s+(\d+)/i);
+    if (m) {
+      const total = Number(m[1]); const used = Number(m[2]); const free = Number(m[3]);
+      mem = { totalMB: total, usedMB: used, freeMB: free, usedPercent: total ? Math.round((used / total) * 100) : 0 };
+    }
+  }
+  const disks = [];
+  for (const l of (sections.disk || [])) {
+    if (/Filesystem|Mounted on/i.test(l) || !l.trim()) continue;
+    const parts = l.trim().split(/\s+/);
+    if (parts.length >= 6) {
+      const [source, size, used, avail, pcent, ...targetParts] = parts;
+      const percent = parseInt(pcent, 10);
+      disks.push({ source, size, used, avail, percent: Number.isFinite(percent) ? percent : 0, target: targetParts.join(" ") });
+    }
+  }
+  const gpus = [];
+  for (const l of (sections.gpu || [])) {
+    if (!l.trim()) continue;
+    if (/,/.test(l) && /%|\d/.test(l) && !/VGA compatible controller|3D controller|Display controller/i.test(l)) {
+      const parts = l.split(",").map(s => s.trim());
+      if (parts.length >= 2) {
+        gpus.push({ name: parts[0], usagePercent: parseInt(parts[1], 10) || null, memory: parts[2] || "" });
+        continue;
+      }
+    }
+    if (/nvidia|amd|intel|vga|3d|display/i.test(l)) {
+      const cleaned = l.replace(/^\d+:\d+\.\d+\s+\S+:\s*/i, "").trim();
+      if (cleaned) gpus.push({ name: cleaned, usagePercent: null, memory: "" });
+    }
+  }
+  return {
+    platform: { pretty: pretty || uname || "Unknown", uname: uname.trim() },
+    uptime: { text: uptimeLine.trim(), seconds: uptimeSeconds },
+    cpu: { model: cpuModel.trim(), cores: cpuCores, usagePercent: cpuUsage },
+    memory: mem,
+    disks,
+    gpus
+  };
+}
+
+app.get("/api/system", requireAuth, async (_req, res) => {
+  try {
+    const cmd = [
+      "echo '===PLATFORM==='",
+      "uname -srm 2>/dev/null",
+      "cat /etc/os-release 2>/dev/null | grep PRETTY_NAME | head -1",
+      "echo '===UPTIME==='",
+      "uptime -p 2>/dev/null || uptime 2>/dev/null",
+      "cat /proc/uptime 2>/dev/null | head -1",
+      "echo '===CPU==='",
+      "lscpu 2>/dev/null | grep -E 'Model name|^CPU\\(s\\):' | head -2",
+      "grep -m1 'model name' /proc/cpuinfo 2>/dev/null",
+      "grep -c '^processor' /proc/cpuinfo 2>/dev/null",
+      "nproc 2>/dev/null",
+      "getconf _NPROCESSORS_ONLN 2>/dev/null",
+      "top -bn1 2>/dev/null | grep 'Cpu(s)' | head -1",
+      "echo '===MEM==='",
+      "free -m 2>/dev/null | head -2",
+      "echo '===DISK==='",
+      "df -h -x tmpfs -x devtmpfs -x squashfs 2>/dev/null | tail -n +2",
+      "echo '===GPU==='",
+      "nvidia-smi --query-gpu=name,utilization.gpu,memory.total --format=csv,noheader 2>/dev/null",
+      "lspci 2>/dev/null | grep -i 'vga\\|3d\\|display' | head -5"
+    ].join("; ");
+    const result = await sshManager.exec(cmd);
+    const info = parseSystemInfo(result.stdout || "");
+    res.json({ ok: true, ...info });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal mengambil informasi sistem" });
+  }
+});
+
+const vncTickets = new Map();
+
+app.post("/api/vnc/ticket", requireAuth, (req, res) => {
+  const rawPort = req.body && req.body.port;
+  const port = rawPort === undefined ? 5900 : Number(rawPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return res.status(400).json({ ok: false, message: "Port VNC tidak valid (1-65535)" });
+  }
+  if (sshManager.getStatus().status !== "connected") {
+    return res.status(503).json({ ok: false, message: "SSH belum terhubung" });
+  }
+
+  const now = Date.now();
+  for (const [key, ticket] of vncTickets) {
+    if (ticket.expiresAt <= now) vncTickets.delete(key);
+  }
+  const ticket = crypto.randomBytes(24).toString("hex");
+  vncTickets.set(ticket, { port, expiresAt: now + 30000 });
+  res.json({ ok: true, ticket });
+});
+
+const server = http.createServer(app);
+
+const wss = new WebSocketServer({ noServer: true });
+const vncWss = new WebSocketServer({ noServer: true });
+
+server.on("upgrade", (req, socket, head) => {
+  const pathname = (req.url || "").split("?")[0];
+  const target = pathname === "/ws/terminal" ? wss : pathname === "/ws/vnc" ? vncWss : null;
+  if (!target) {
+    socket.destroy();
+    return;
+  }
+  target.handleUpgrade(req, socket, head, (ws) => target.emit("connection", ws, req));
+});
+
+vncWss.on("connection", (ws, req) => {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (!origin || !host || new URL(origin).host !== host) {
+    ws.close(1008, "Origin tidak valid");
+    return;
+  }
+
+  const requestUrl = new URL(req.url || "/", `http://${host}`);
+  const token = requestUrl.searchParams.get("ticket");
+  const ticket = token && vncTickets.get(token);
+  if (!ticket || ticket.expiresAt <= Date.now()) {
+    if (token) vncTickets.delete(token);
+    ws.close(1008, "Tiket VNC tidak valid atau kedaluwarsa");
+    return;
+  }
+  vncTickets.delete(token);
+
+  let channel = null;
+  const closeWithError = (reason) => {
+    if (ws.readyState === WebSocket.OPEN) ws.close(1011, reason);
+  };
+  ws.on("message", (data) => {
+    if (!channel || channel.destroyed) return;
+    channel.write(Buffer.isBuffer(data) ? data : Buffer.from(data));
+  });
+  ws.on("close", () => channel?.destroy());
+  ws.on("error", () => channel?.destroy());
+
+  try {
+    sshManager.ensureConnected().forwardOut("127.0.0.1", 0, "127.0.0.1", ticket.port, (err, stream) => {
+      if (err) {
+        closeWithError("Gagal membuka tunnel VNC");
+        return;
+      }
+      channel = stream;
+      stream.on("data", (data) => {
+        if (ws.readyState !== WebSocket.OPEN) return stream.destroy();
+        if (ws.bufferedAmount > 16 * 1024 * 1024) {
+          ws.close(1013, "Koneksi VNC terlalu lambat");
+          stream.destroy();
+          return;
+        }
+        ws.send(data, { binary: true }, (sendError) => {
+          if (sendError) stream.destroy();
+        });
+      });
+      stream.on("error", () => closeWithError("Koneksi VNC terputus"));
+      stream.on("close", () => {
+        if (ws.readyState === WebSocket.OPEN) ws.close(1000, "VNC server menutup koneksi");
+      });
+    });
+  } catch (_) {
+    closeWithError("SSH belum terhubung");
+  }
+});
+
+wss.on("connection", async (ws, req) => {
+  const requestUrl = new URL(req.url || "/", "http://localhost");
+  const sessionId = requestUrl.searchParams.get("sessionId") || defaultTerminalSessionId;
+  const sessionEntry = terminalSessions.get(sessionId);
+  if (!sessionEntry) {
+    ws.send("\r\n[SSH ERROR] Sesi terminal tidak ditemukan\r\n");
+    ws.close();
+    return;
+  }
+  const terminalSession = sessionEntry.session;
+  const st = sshManager.getStatus();
+  const isConfigured = Boolean(st.sshHost && st.sshUsername);
+  if (!isConfigured) {
+    ws.send("\r\n[SSH] Belum dikonfigurasi.\r\n");
+    ws.close();
+    return;
+  }
+  if (st.status !== "connected") {
+    ws.send("\r\n[SSH] Belum terhubung.\r\n");
+    ws.close();
+    return;
+  }
+
+  // Input yang masuk sebelum shell siap (mis. saat sesi baru dibuka)
+  // diantre dulu, tidak dibuang.
+  const queued = [];
+  let attached = false;
+  let closed = false;
+
+  const handleInput = (msg) => {
+    try {
+      const text = msg.toString();
+      if (text.startsWith("{")) {
+        const data = JSON.parse(text);
+        if (data.type === "resize" && data.cols && data.rows) {
+          terminalSession.resize(data.cols, data.rows);
+          return;
+        }
+        if (data.type === "input" && typeof data.data === "string") {
+          terminalSession.write(data.data);
+          return;
+        }
+        if (data.type === "clear") {
+          terminalSession.clearBuffer();
+          return;
+        }
+      }
+      terminalSession.write(text);
+    } catch (_) {
+      try { terminalSession.write(msg.toString()); } catch (_) {}
+    }
+  };
+
+  ws.on("message", (msg) => {
+    if (!attached) {
+      if (queued.length < 500) queued.push(msg);
+      return;
+    }
+    handleInput(msg);
+  });
+  ws.on("close", () => {
+    closed = true;
+    terminalSession.detach(ws);
+  });
+  ws.on("error", () => terminalSession.detach(ws));
+
+  // ?reset=1 → pengguna meminta sesi baru
+  if (requestUrl.searchParams.get("reset") === "1") terminalSession.reset();
+
+  const ok = await terminalSession.attach(ws);
+  if (!ok || closed) return;
+
+  attached = true;
+  for (const msg of queued) handleInput(msg);
+  queued.length = 0;
+});
+
+function applySettingsUpdates(updates) {
+  const current = readConfig();
+  const next = { ...current };
+  const allowed = ["PORT", "SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
+  const sensitive = ["SSH_PASSWORD", "SSH_PRIVATE_KEY", "SSH_PRIVATE_KEY_PATH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
+  for (const k of allowed) {
+    if (Object.prototype.hasOwnProperty.call(updates, k)) {
+      // Field sensitif yang sudah di-mask ("***") tidak menimpa nilai tersimpan
+      next[k] = sensitive.includes(k) ? unmaskValue(updates[k], current[k]) : updates[k];
+    }
+  }
+
+  const newPort = next.PORT !== undefined ? validatePort(next.PORT) : config.PORT;
+  if (newPort) {
+    next.PORT = newPort;
+  } else if (next.PORT !== undefined) {
+    delete next.PORT;
+  }
+
+  if (next.SSH_HOST !== undefined) {
+    const h = validateHost(next.SSH_HOST);
+    if (h) next.SSH_HOST = h;
+  }
+  if (next.SSH_PORT !== undefined) {
+    const p = validatePort(next.SSH_PORT);
+    if (p) next.SSH_PORT = p;
+  }
+  if (next.SSH_USERNAME !== undefined) {
+    const u = validateUsername(next.SSH_USERNAME);
+    if (u !== null) next.SSH_USERNAME = u;
+  }
+  if (next.SSH_PASSWORD !== undefined) next.SSH_PASSWORD = sanitizeString(next.SSH_PASSWORD);
+  if (next.SSH_PRIVATE_KEY_PATH !== undefined) next.SSH_PRIVATE_KEY_PATH = sanitizeString(next.SSH_PRIVATE_KEY_PATH);
+  if (next.SSH_PRIVATE_KEY !== undefined) next.SSH_PRIVATE_KEY = sanitizeString(next.SSH_PRIVATE_KEY, 4096);
+  if (next.SSH_NO_AUTH !== undefined) next.SSH_NO_AUTH = next.SSH_NO_AUTH === true || next.SSH_NO_AUTH === "true";
+  if (next.ADMIN_API_KEY !== undefined) next.ADMIN_API_KEY = sanitizeString(next.ADMIN_API_KEY, 256);
+
+  if (next.NGROK_AUTHTOKEN !== undefined) next.NGROK_AUTHTOKEN = sanitizeString(next.NGROK_AUTHTOKEN, 256);
+  writeConfig(next);
+
+  const ssh = buildSshConfig(next);
+  sshManager.updateConfig(ssh);
+}
+
+app.get("/api/settings", requireAuth, (_req, res) => {
+  res.json({ ok: true, settings: maskConfig(readConfig()) });
+});
+
+app.post("/api/settings", requireAuth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const updates = {};
+    const keys = ["PORT", "SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
+    for (const k of keys) {
+      if (b[k] !== undefined) updates[k] = b[k];
+    }
+    applySettingsUpdates(updates);
+    try { await sshManager.stop(); } catch (_) {}
+    const result = await sshManager.start();
+    const status = sshManager.getStatus();
+    res.json({
+      ok: true,
+      message: result.ok ? "Settings disimpan dan SSH terhubung." : "Settings disimpan, SSH belum terhubung.",
+      sshOk: !!result.ok,
+      status
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal menyimpan settings" });
+  }
+});
+
+app.post("/api/settings/reset", requireAuth, async (req, res) => {
+  try {
+    const resetEnv = ["PORT", "SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
+    const updates = {};
+    for (const k of resetEnv) updates[k] = DEFAULT_CONFIG[k] || "";
+    updates["SSH_NO_AUTH"] = false;
+    applySettingsUpdates(updates);
+    try { await sshManager.stop(); } catch (_) {}
+    const status = sshManager.getStatus();
+    res.json({ ok: true, message: "Setup direset. Semua field dikosongkan.", status });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal reset setup" });
+  }
+});
+
+app.post("/api/settings/import", requireAuth, async (req, res) => {
+  try {
+    let content = "";
+    if (typeof req.body?.content === "string") content = req.body.content;
+    else if (req.body && typeof req.body === "object") content = JSON.stringify(req.body);
+    if (!content.trim()) return res.status(400).json({ ok: false, message: "Konten konfigurasi kosong" });
+
+    let parsed = {};
+    try {
+      parsed = JSON.parse(content);
+    } catch (_) {
+      return res.status(400).json({ ok: false, message: "Format JSON tidak valid" });
+    }
+
+    const keys = ["PORT", "SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
+    const updates = {};
+    for (const k of keys) if (parsed[k] !== undefined) updates[k] = parsed[k];
+    if (Object.keys(updates).length === 0) return res.status(400).json({ ok: false, message: "Tidak ada key konfigurasi yang ditemukan" });
+
+    applySettingsUpdates(updates);
+    try { await sshManager.stop(); } catch (_) {}
+    const result = await sshManager.start();
+    const status = sshManager.getStatus();
+    res.json({
+      ok: true,
+      message: result.ok ? "Env diimport dan SSH terhubung." : "Env diimport, SSH belum terhubung.",
+      imported: Object.keys(updates),
+      sshOk: !!result.ok,
+      status
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Gagal mengimpor konfigurasi" });
+  }
+});
+
+server.listen(appPort, () => {
+  console.log(`[HTTP] Server berjalan di http://localhost:${appPort}`);
+  sshManager.start().catch((err) => {
+    console.error("[SSH] Gagal start awal:", err.message);
+  });
+});
+
+async function shutdown(signal) {
+  console.log(`[APP] Menerima ${signal}, shutdown...`);
+  server.close();
+  try { await projectTunnelManager.disconnect(); } catch (_) {}
+  await sshManager.stop();
+  process.exit(0);
+}
+
+process.on("SIGINT", () => {
+  shutdown("SIGINT").catch((err) => {
+    console.error("Shutdown error:", err);
+    process.exit(1);
+  });
+});
+
+process.on("SIGTERM", () => {
+  shutdown("SIGTERM").catch((err) => {
+    console.error("Shutdown error:", err);
+    process.exit(1);
+  });
+});

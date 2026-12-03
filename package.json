@@ -1,0 +1,36 @@
+{
+  "name": "vyssh",
+  "version": "1.0.0",
+  "description": "VySSH - server Express untuk menjaga koneksi SSH tetap online",
+  "author": "fareldev-hub",
+  "license": "Apache-2.0",
+  "main": "src/server.js",
+  "bin": {
+    "vyssh": "src/cli.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fareldev-hub/vyssh.git"
+  },
+  "bugs": {
+    "url": "https://github.com/fareldev-hub/vyssh/issues"
+  },
+  "homepage": "https://github.com/fareldev-hub/vyssh#readme",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "vyssh": "node src/cli.js",
+    "test": "node --test test/portRegistry.test.js"
+  },
+  "dependencies": {
+    "@ngrok/ngrok": "^1.8.1",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1",
+    "ssh2": "^1.16.0",
+    "ws": "^8.18.0"
+  }
+}

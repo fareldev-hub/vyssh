@@ -1,0 +1,6 @@
+* text=auto
+
+# Script yang dijalankan langsung oleh bash/node harus memakai LF.
+*.sh text eol=lf
+*.js text eol=lf
+*.json text eol=lf
