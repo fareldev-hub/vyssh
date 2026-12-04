@@ -1,4 +1,3 @@
-```bash
 #!/usr/bin/env bash
 
 set -euo pipefail
@@ -10,6 +9,10 @@ REPO_URL="${REPO_URL:-https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/refs
 
 APP_NAME="vyssh"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.${APP_NAME}}"
+# Persistent runtime data (config.json, app.log, app.pid). Kept separate from
+# the project source so it survives updates/uninstalls. Shared by the npm and
+# GitHub installs and independent of the package location.
+DATA_DIR="${VYSSH_DATA_DIR:-$HOME/.${APP_NAME}-data}"
 BIN_DIR="${BIN_DIR:-}"
 MIN_NODE_MAJOR=22
 RECOMMENDED_NODE_MAJOR=24
@@ -128,12 +131,8 @@ download_project() {
   local backup_config=""
 
   if [ -d "$INSTALL_DIR" ]; then
-    if [ -f "$INSTALL_DIR/config.json" ]; then
-      backup_config=$(mktemp)
-      cp "$INSTALL_DIR/config.json" "$backup_config"
-      log "Existing configuration backed up."
-    fi
-
+    # Legacy in-project config is migrated into the data dir by the CLI on
+    # next run; no in-project backup is needed anymore.
     if [ "$FORCE" = "1" ]; then
       warn "The installation directory will be replaced."
     elif [ -t 0 ]; then
@@ -155,18 +154,8 @@ download_project() {
   rm -f "$tmp_dir/repo.tar.gz"
 
   rm -rf "$INSTALL_DIR"
+  mkdir -p "$(dirname "$INSTALL_DIR")"
   mv "$tmp_dir" "$INSTALL_DIR"
-
-  if [ -n "$backup_config" ] && [ -f "$backup_config" ]; then
-    if [ -f "$INSTALL_DIR/config.json" ]; then
-      warn "A configuration file already exists. The backup was not restored."
-    else
-      cp "$backup_config" "$INSTALL_DIR/config.json"
-      chmod 600 "$INSTALL_DIR/config.json"
-      log "Existing configuration restored."
-    fi
-    rm -f "$backup_config"
-  fi
 
   log "Project downloaded to $INSTALL_DIR."
 }
@@ -185,7 +174,7 @@ install_deps() {
 config_port() {
   local fallback="$1"
 
-  if [ -f "$INSTALL_DIR/config.json" ]; then
+  if [ -f "$DATA_DIR/config.json" ]; then
     node -e '
       const fs = require("fs");
       try {
@@ -195,7 +184,7 @@ config_port() {
       } catch (_) {
         process.stdout.write(String(process.argv[2] || 3000));
       }
-    ' "$INSTALL_DIR/config.json" "$fallback" 2>/dev/null || printf '%s' "$fallback"
+    ' "$DATA_DIR/config.json" "$fallback" 2>/dev/null || printf '%s' "$fallback"
   else
     printf '%s' "$fallback"
   fi
@@ -204,7 +193,16 @@ config_port() {
 setup_config() {
   step "Setting up SSH configuration..."
 
-  local config_file="$INSTALL_DIR/config.json"
+  # Config lives in the persistent data dir (~/.vyssh-data), shared by the
+  # npm and GitHub installs, so it survives package updates.
+  mkdir -p "$DATA_DIR"
+  local config_file="$DATA_DIR/config.json"
+
+  # Migrate an older in-project config.json to the data dir if present.
+  if [ ! -f "$config_file" ] && [ -f "$INSTALL_DIR/config.json" ]; then
+    mv "$INSTALL_DIR/config.json" "$config_file"
+    log "Migrated existing config.json to $config_file"
+  fi
 
   if [ -f "$config_file" ]; then
     warn "Configuration file already exists. Keeping the existing configuration."
@@ -222,9 +220,9 @@ setup_config() {
   cat > "$config_file" <<EOF
 {
   "PORT": ${config_port_value},
-  "SSH_HOST": "ssh.instabox.sh",
+  "SSH_HOST": "127.0.0.1",
   "SSH_PORT": 2222,
-  "SSH_USERNAME": "TOKEN_ANDA",
+  "SSH_USERNAME": "YOUR_TOKEN",
   "SSH_PASSWORD": "",
   "SSH_PRIVATE_KEY_PATH": "",
   "SSH_PRIVATE_KEY": "",
@@ -239,7 +237,7 @@ EOF
   chmod 600 "$config_file"
 
   log "Configuration file created: $config_file"
-  warn "Update the SSH credentials in config.json."
+  warn "Update the SSH credentials in $config_file."
   warn "Set ADMIN_API_KEY to protect sensitive endpoints."
 }
 
@@ -352,13 +350,14 @@ print_next_steps() {
   step "Installation completed successfully."
 
   log "Install directory : $INSTALL_DIR"
-  log "Configuration    : $INSTALL_DIR/config.json"
-  log "Dashboard        : http://localhost:${actual_port}"
-  log "Health endpoint  : http://localhost:${actual_port}/health"
+  log "Data directory    : $DATA_DIR"
+  log "Configuration     : $DATA_DIR/config.json"
+  log "Dashboard         : http://localhost:${actual_port}"
+  log "Health endpoint   : http://localhost:${actual_port}/health"
 
   echo
   warn "Edit your configuration:"
-  warn "  nano $INSTALL_DIR/config.json"
+  warn "  nano $DATA_DIR/config.json"
 
   echo
 
@@ -402,4 +401,3 @@ main() {
 }
 
 main "$@"
-```

@@ -21,7 +21,18 @@
       return Swal.fire({ background: '#19191e', color: '#f4f4f6', confirmButtonColor: '#b8b8b8', ...options });
     }
 
+    function isSshNotConnected(value) {
+      return /ssh\s+(?:is\s+)?not\s+connected/i.test(String(value || ''));
+    }
+
     function notifyError(title, text) {
+      if (isSshNotConnected(`${title || ''} ${text || ''}`)) {
+        return notify({
+          icon: 'info',
+          title: 'SSH not connected',
+          text: 'Connect SSH in Settings first.'
+        });
+      }
       return notify({ icon: 'error', title, text });
     }
 
@@ -315,8 +326,8 @@
         return;
       }
       if (!isConnected) {
-        setTermStatus('Disconnected', '#f59e0b');
-        term?.write('\r\n[SSH] SSH is not connected. Connect SSH in Settings first.\r\n');
+        setTermStatus('SSH not connected', '#f59e0b');
+        term?.write('\r\n[SSH] SSH not connected. Connect SSH in Settings first.\r\n');
         return;
       }
 
@@ -351,13 +362,14 @@
       socket.onmessage = (e) => {
         if (ws !== socket) return;
         const message = typeof e.data === 'string' ? e.data : '';
-        if (message.includes('[SSH ERROR]') || message.includes('[SSH] Not configured')) lastTermError = message.replace(/\r?\n/g, ' ').trim();
+        if (message.includes('[SSH ERROR]') || message.includes('[SSH] Not configured') || isSshNotConnected(message)) lastTermError = message.replace(/\r?\n/g, ' ').trim();
         term.write(message);
       };
       socket.onclose = () => {
         if (ws !== socket) return;
         const notConfigured = lastTermError && /not configured/i.test(lastTermError);
-        setTermStatus(notConfigured ? 'SSH not configured' : 'Disconnected', '#f59e0b');
+        const sshDown = lastTermError && isSshNotConnected(lastTermError);
+        setTermStatus(notConfigured ? 'SSH not configured' : sshDown ? 'SSH not connected' : 'Disconnected', '#f59e0b');
         clearTimeout(termReconnectTimer);
 
         if (notConfigured || !autoRetry) return;
@@ -379,7 +391,8 @@
       };
       socket.onerror = () => {
         if (ws !== socket) return;
-        setTermStatus('Error', '#ef4444');
+        const sshDown = lastTermError && isSshNotConnected(lastTermError);
+        setTermStatus(sshDown ? 'SSH not connected' : 'Error', sshDown ? '#f59e0b' : '#ef4444');
       };
     }
     $('termConnectBtn').onclick = () => connectTerminal(true);
@@ -552,7 +565,7 @@
       $('vncDisconnectBtn').disabled = true;
       $('vncFullscreenBtn').disabled = true;
       $('vncConnectBtn').disabled = false;
-      $('vncDesktopName').textContent = 'VNC diteruskan melalui SSH ke 127.0.0.1:' + $('vncPort').value + '.';
+      $('vncDesktopName').textContent = 'VNC forwarded over SSH to 127.0.0.1:' + $('vncPort').value + '.';
       setVncStatus('Not connected');
     }
 
@@ -566,7 +579,7 @@
       }
 
       const button = $('vncConnectBtn');
-      setBusy(button, true, 'Menyambungkan...');
+      setBusy(button, true, 'Connecting...');
       setVncStatus('Loading VNC client...', 'connecting');
       try {
         if (!noVncModulePromise) {
@@ -599,18 +612,18 @@
           $('vncScreen').classList.remove('hidden');
           $('vncFullscreenBtn').disabled = false;
           $('vncConnectBtn').disabled = true;
-          $('vncDesktopName').textContent = 'VNC diteruskan melalui SSH ke 127.0.0.1:' + port + '.';
+          $('vncDesktopName').textContent = 'VNC forwarded over SSH to 127.0.0.1:' + port + '.';
           setVncStatus('Desktop connected', 'connected');
         });
         client.addEventListener('credentialsrequired', async () => {
           let password = $('vncPassword').value;
           if (!password) {
             const result = await Swal.fire({
-              title: 'Password VNC',
+              title: 'VNC Password',
               input: 'password',
-              inputPlaceholder: 'Masukkan password VNC',
+              inputPlaceholder: 'Enter VNC password',
               showCancelButton: true,
-              confirmButtonText: 'Lanjutkan',
+              confirmButtonText: 'Continue',
               cancelButtonText: 'Disconnect',
               background: '#19191e',
               color: '#f4f4f6',
@@ -646,7 +659,8 @@
         const message = error.message && /dynamically imported module/i.test(error.message)
           ? 'Failed to load the VNC library from the CDN. Check your internet connection and try again.'
           : error.message || 'Failed to connect VNC';
-        setVncStatus(message, 'error');
+        const sshDown = isSshNotConnected(message);
+        setVncStatus(sshDown ? 'SSH not connected' : message, sshDown ? 'idle' : 'error');
         $('vncDisconnectBtn').disabled = true;
         $('vncFullscreenBtn').disabled = true;
         notifyError('Failed to connect desktop', message);
@@ -684,7 +698,17 @@
     const isVideo = (name) => ['mp4', 'webm', 'ogg', 'mov', 'mkv'].includes(extOf(name));
     const isAudio = (name) => ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(extOf(name));
     const isMarkdown = (name) => ['md', 'markdown'].includes(extOf(name));
+    const isArchive = (name) => /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz)$/i.test(String(name || ''));
     const downloadUrl = (path) => '/api/files/download?path=' + encodeURIComponent(path);
+
+    function archiveFolderName(name) {
+      return String(name || '').replace(/\.(zip|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar)$/i, '') || (name || 'extracted');
+    }
+
+    function normalizeArchiveNameForUi(name, extension) {
+      const base = String(name || '').replace(/\.(zip|tar\.gz|tgz|tar|tar\.bz2|tbz2|tar\.xz|txz)$/i, '') || 'archive';
+      return base + extension;
+    }
 
     function fileIcon(name, isDir) {
       if (isDir) return 'fa-folder';
@@ -702,6 +726,140 @@
         index++;
       }
       return `${index === 0 ? value : value.toFixed(1)} ${units[index]}`;
+    }
+
+    const fmTasks = $('fmTasks');
+
+    function fmtSpeed(bytesPerSec) {
+      return `${fmtSize(bytesPerSec)}/s`;
+    }
+
+    function createFmTask(kind, name) {
+      const id = `fm_task_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+      const el = document.createElement('div');
+      el.className = 'fm-task is-running';
+      el.dataset.id = id;
+      el.innerHTML = `
+        <div class="fm-task-head">
+          <span class="fm-task-name"></span>
+          <span class="fm-task-status"></span>
+        </div>
+        <div class="fm-task-bar"><div class="fm-task-fill"></div></div>
+        <div class="fm-task-meta"></div>
+      `;
+      const nameEl = el.querySelector('.fm-task-name');
+      const statusEl = el.querySelector('.fm-task-status');
+      const fillEl = el.querySelector('.fm-task-fill');
+      const metaEl = el.querySelector('.fm-task-meta');
+      nameEl.textContent = `${kind === 'upload' ? 'Upload' : kind === 'delete' ? 'Delete' : kind === 'compress' ? 'Compress' : kind === 'extract' ? 'Extract' : kind}: ${name}`;
+      fmTasks.appendChild(el);
+      fmTasks.classList.remove('hidden');
+      return {
+        kind,
+        name,
+        el,
+        statusEl,
+        fillEl,
+        metaEl,
+        startedAt: Date.now(),
+        loaded: 0,
+        total: 0
+      };
+    }
+
+    function setFmTaskProgress(task, percent, statusText, metaText, kindClass = 'is-running') {
+      task.el.className = 'fm-task ' + kindClass;
+      if (percent != null && percent >= 0) task.fillEl.style.width = `${Math.min(100, Math.max(0, percent))}%`;
+      if (statusText != null) task.statusEl.textContent = statusText;
+      if (metaText != null) task.metaEl.textContent = metaText;
+    }
+
+    function updateFmTaskFromJob(task, job) {
+      const percent = job.total > 0 ? Math.min(100, Math.round((job.processed / job.total) * 100)) : (job.status === 'done' ? 100 : null);
+      const meta = job.total >= 0
+        ? `${job.processed} / ${job.total} items${job.current ? `  ·  ${job.current}` : ''}`
+        : (job.current || job.message || (job.status === 'running' ? 'Working...' : ''));
+      if (job.status === 'done') setFmTaskProgress(task, 100, 'Done', meta, 'is-done');
+      else if (job.status === 'error') setFmTaskProgress(task, 100, 'Failed', job.error || job.message || 'Failed', 'is-error');
+      else setFmTaskProgress(task, percent, percent == null ? 'Working...' : `${percent}%`, meta, percent == null ? 'is-indeterminate' : 'is-running');
+    }
+
+    function completeFmTask(task, statusText, metaText) {
+      setFmTaskProgress(task, 100, statusText || 'Done', metaText || '', 'is-done');
+      setTimeout(() => removeFmTask(task), 2600);
+    }
+
+    function failFmTask(task, message) {
+      setFmTaskProgress(task, 100, 'Failed', message || 'Failed', 'is-error');
+      setTimeout(() => removeFmTask(task), 6000);
+    }
+
+    function removeFmTask(task) {
+      if (task.el.parentNode) task.el.remove();
+      if (!fmTasks.children.length) fmTasks.classList.add('hidden');
+    }
+
+    function watchFmJob(jobId, task) {
+      return new Promise((resolve, reject) => {
+        const url = `/api/files/jobs/${encodeURIComponent(jobId)}/events${API_KEY ? `?api_key=${encodeURIComponent(API_KEY)}` : ''}`;
+        const source = new EventSource(url);
+        let settled = false;
+        source.onmessage = (event) => {
+          let job;
+          try { job = JSON.parse(event.data); } catch (_) { return; }
+          updateFmTaskFromJob(task, job);
+          if (job.status === 'done') {
+            settled = true;
+            source.close();
+            resolve(job);
+          } else if (job.status === 'error') {
+            settled = true;
+            source.close();
+            reject(new Error(job.error || 'Operation failed'));
+          }
+        };
+        source.onerror = () => {
+          if (settled) return;
+          source.close();
+          requestJson(`/api/files/jobs/${encodeURIComponent(jobId)}`)
+            .then((data) => {
+              if (!data.ok) throw new Error(data.message || 'Job status unavailable');
+              const job = data.job;
+              updateFmTaskFromJob(task, job);
+              if (job.status === 'done') resolve(job);
+              else if (job.status === 'error') reject(new Error(job.error || 'Operation failed'));
+              else reject(new Error('Lost progress connection'));
+            })
+            .catch((error) => reject(error));
+        };
+      });
+    }
+
+    function uploadFileWithProgress(file, onProgress) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const form = new FormData();
+        form.append('file', file);
+        xhr.open('POST', '/api/files/upload?path=' + encodeURIComponent(currentPath));
+        if (API_KEY) xhr.setRequestHeader('X-API-Key', API_KEY);
+        xhr.upload.onprogress = (event) => onProgress(event.loaded, event.total || file.size || 0);
+        xhr.onload = () => {
+          if (xhr.status === 401) {
+            localStorage.removeItem('vyssh_api_key');
+            location.reload();
+            return;
+          }
+          const contentType = xhr.getResponseHeader('content-type') || '';
+          if (!/json/i.test(contentType)) {
+            reject(new Error(`The server returned a non-JSON response (HTTP ${xhr.status}).`));
+            return;
+          }
+          try { resolve(JSON.parse(xhr.responseText)); } catch (error) { reject(error); }
+        };
+        xhr.onerror = () => reject(new Error('Network error during upload'));
+        xhr.onabort = () => reject(new Error('Upload cancelled'));
+        xhr.send(form);
+      });
     }
 
     function parentPath(path) {
@@ -775,6 +933,7 @@
       const download = $('fmDownloadBtn');
       download.classList.toggle('hidden', isDir);
       download.href = isDir ? '#' : downloadUrl(path);
+      $('fmExtractBtn').classList.toggle('hidden', !isArchive(name));
     }
 
     function openItem(element) {
@@ -853,9 +1012,84 @@
       await fileAction('/api/files/mkdir', { path: joinPath(currentPath, result.value) });
     }
 
-    async function deleteItem({ path, isDir }) {
+    async function deleteItem({ path }) {
       const result = await notify({ icon: 'warning', title: 'Delete item?', text: path, showCancelButton: true, confirmButtonText: 'Delete', confirmButtonColor: '#e11d48' });
-      if (result.isConfirmed) await fileAction('/api/files/delete', { path, recursive: isDir });
+      if (!result.isConfirmed) return;
+      const task = createFmTask('delete', path);
+      setFmTaskProgress(task, null, 'Starting...', 'Preparing deletion...', 'is-indeterminate');
+      try {
+        const data = await requestJson('/api/files/delete', jsonPost({ path, recursive: true }));
+        if (!data.ok) throw new Error(data.message || 'Failed to delete');
+        const job = await watchFmJob(data.jobId, task);
+        completeFmTask(task, 'Deleted', job.result?.removed ? `${job.result.removed} items removed` : 'Deleted');
+        await loadFiles(currentPath);
+        notify({ icon: 'success', title: 'Deleted', text: job.result?.path || path, timer: 1500, showConfirmButton: false });
+      } catch (error) {
+        failFmTask(task, error.message);
+        notifyError('Failed to delete', error.message);
+      }
+    }
+
+    async function compressItem({ name }) {
+      const formatResult = await notify({
+        title: 'Compress',
+        text: name,
+        input: 'select',
+        inputOptions: { zip: 'ZIP (.zip)', 'tar.gz': 'TAR.GZ (.tar.gz)' },
+        inputValue: 'zip',
+        showCancelButton: true,
+        confirmButtonText: 'Continue'
+      });
+      if (!formatResult.isConfirmed) return;
+      const format = formatResult.value;
+      const extension = format === 'zip' ? '.zip' : '.tar.gz';
+      const nameResult = await notify({
+        title: 'Archive name',
+        text: `Creates ${esc(normalizeArchiveNameForUi(name + extension, extension))} in ${esc(currentPath)}.`,
+        input: 'text',
+        inputValue: normalizeArchiveNameForUi(name + extension, extension),
+        showCancelButton: true,
+        confirmButtonText: 'Compress'
+      });
+      if (!nameResult.isConfirmed || !nameResult.value) return;
+      const task = createFmTask('compress', nameResult.value);
+      setFmTaskProgress(task, null, 'Working...', 'Compressing...', 'is-indeterminate');
+      try {
+        const data = await requestJson('/api/files/compress', jsonPost({ dir: currentPath, name, format, archiveName: nameResult.value }));
+        if (!data.ok) throw new Error(data.message || 'Failed to compress');
+        const job = await watchFmJob(data.jobId, task);
+        completeFmTask(task, 'Compressed', job.result?.path || data.path);
+        await loadFiles(currentPath);
+        notify({ icon: 'success', title: 'Compressed', text: job.result?.path || data.path, timer: 1500, showConfirmButton: false });
+      } catch (error) {
+        failFmTask(task, error.message);
+        notifyError('Failed to compress', error.message);
+      }
+    }
+
+    async function extractItem({ name }) {
+      const destResult = await notify({
+        title: 'Extract archive',
+        text: `Extracts ${esc(name)} into a folder in ${esc(currentPath)}.`,
+        input: 'text',
+        inputValue: archiveFolderName(name),
+        showCancelButton: true,
+        confirmButtonText: 'Extract'
+      });
+      if (!destResult.isConfirmed || !destResult.value) return;
+      const task = createFmTask('extract', name);
+      setFmTaskProgress(task, null, 'Working...', `Extracting into ${destResult.value} folder...`, 'is-indeterminate');
+      try {
+        const data = await requestJson('/api/files/extract', jsonPost({ dir: currentPath, name, dest: destResult.value }));
+        if (!data.ok) throw new Error(data.message || 'Failed to extract');
+        const job = await watchFmJob(data.jobId, task);
+        completeFmTask(task, 'Extracted', job.result?.path || data.path);
+        await loadFiles(currentPath);
+        notify({ icon: 'success', title: 'Extracted', text: job.result?.path || data.path, timer: 1500, showConfirmButton: false });
+      } catch (error) {
+        failFmTask(task, error.message);
+        notifyError('Failed to extract', error.message);
+      }
     }
 
     async function renameItem({ path }) {
@@ -866,20 +1100,34 @@
 
     async function uploadFile(file) {
       if (!file) return;
-      const form = new FormData();
-      form.append('file', file);
-      $('uploadLabel').textContent = 'Uploading...';
-      $('uploadInput').disabled = true;
+      const task = createFmTask('upload', file.name);
+      setFmTaskProgress(task, 0, '0%', `${fmtSize(0)} / ${fmtSize(file.size)}`);
       try {
-        const data = await requestJson('/api/files/upload?path=' + encodeURIComponent(currentPath), { method: 'POST', body: form });
+        const data = await uploadFileWithProgress(file, (loaded, total) => {
+          task.loaded = loaded;
+          task.total = total;
+          const percent = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 0;
+          const elapsed = Date.now() - task.startedAt;
+          const speed = elapsed > 250 ? Math.round((loaded / 1000) / (elapsed / 1000)) : 0;
+          setFmTaskProgress(task, percent, `${percent}%`, `${fmtSize(loaded)} / ${fmtSize(total)}${speed ? `  ·  ${fmtSpeed(speed)}` : ''}`);
+        });
         if (!data.ok) throw new Error(data.message || 'Upload failed');
+        setFmTaskProgress(task, 100, 'Saving...', 'Writing file to server...');
+        completeFmTask(task, 'Uploaded', data.path);
         await loadFiles(currentPath);
-      } catch (e) {
-        notifyError('Upload failed', e.message);
-      } finally {
-        $('uploadLabel').textContent = 'Upload';
-        $('uploadInput').disabled = false;
+      } catch (error) {
+        failFmTask(task, error.message);
+        notifyError('Upload failed', error.message);
       }
+    }
+
+    async function uploadFiles(files) {
+      if (!files.length) return;
+      $('uploadInput').disabled = true;
+      $('uploadLabel').textContent = files.length > 1 ? `Uploading ${files.length} files...` : 'Uploading...';
+      for (const file of files) await uploadFile(file);
+      $('uploadLabel').textContent = 'Upload';
+      $('uploadInput').disabled = false;
     }
 
     $('fmOpenBtn').onclick = () => {
@@ -889,14 +1137,17 @@
     };
     $('fmMoveBtn').onclick = () => selected && openMoveModal(selected.path);
     $('fmRenameBtn').onclick = () => selected && renameItem(selected);
+    $('fmCompressBtn').onclick = () => selected && compressItem(selected);
+    $('fmExtractBtn').onclick = () => selected && isArchive(selected.name) && extractItem(selected);
     $('fmDeleteBtn').onclick = () => selected && deleteItem(selected);
     $('goBtn').onclick = () => loadFiles($('pathInput').value || '.');
     $('upBtn').onclick = () => loadFiles(parentPath(currentPath));
     $('refreshFilesBtn').onclick = () => loadFiles(currentPath);
     $('mkdirBtn').onclick = mkdir;
     $('uploadInput').onchange = (e) => {
-      uploadFile(e.target.files[0]);
+      const files = Array.from(e.target.files || []);
       e.target.value = '';
+      uploadFiles(files);
     };
     $('pathInput').onkeydown = (e) => { if (e.key === 'Enter') loadFiles($('pathInput').value); };
 
@@ -1042,7 +1293,7 @@
     $('moveHereBtn').onclick = async () => {
       if (!moveSourcePath) return;
       const to = targetPath(moveCurrentPath, moveSourcePath);
-      if (to === moveSourcePath) return notify({ icon: 'info', title: 'Lokasi sama' });
+      if (to === moveSourcePath) return notify({ icon: 'info', title: 'Same location' });
       if (await fileAction('/api/files/rename', { from: moveSourcePath, to }, 'Failed to move')) closeMoveModal();
     };
 
@@ -1070,7 +1321,7 @@
       const cards = list.map((port) => {
         const href = port.publicUrl || port.url || '';
         const portText = esc(String(port.port || '-'));
-        const viaLabel = port.via === 'serveo' ? 'Serveo.net' : port.via === 'ngrok' ? 'Ngrok' : port.via === 'direct' ? 'IP publik' : 'Tunnel';
+        const viaLabel = port.via === 'serveo' ? 'Serveo.net' : port.via === 'ngrok' ? 'Ngrok' : port.via === 'direct' ? 'Public IP' : 'Tunnel';
         const viaIcon = port.via === 'serveo' ? 'fa-cloud' : port.via === 'ngrok' ? 'fa-arrow-up-right-from-square' : 'fa-globe';
         const badge = port.exposed
           ? `<span class="port-via"><i class="fa-solid ${viaIcon}"></i>${esc(viaLabel)}</span>`
@@ -1103,7 +1354,7 @@
           <dl class="port-rows">
             <div class="port-row"><dt>Host</dt><dd>${esc(port.host || port.local || '-')}</dd></div>
             <div class="port-row"><dt>Link</dt><dd>${link}</dd></div>
-            <div class="port-row"><dt>Proses</dt><dd class="muted">${esc(port.process || '-')}</dd></div>
+            <div class="port-row"><dt>Process</dt><dd class="muted">${esc(port.process || '-')}</dd></div>
           </dl>
           ${foot}
         </article>`;
@@ -1119,7 +1370,7 @@
         : portsMeta.filterMode === 'session'
           ? `terminal session · PID ${portsMeta.shellPid}`
           : 'all processes · terminal session not active';
-      const countText = search ? `${list.length} dari ${allPorts.length} port` : `${allPorts.length} port`;
+      const countText = search ? `${list.length} of ${allPorts.length} ports` : `${allPorts.length} ports`;
       $('portsStatus').textContent = data?.message || `${countText} · ${mode}`;
     }
 
@@ -1157,13 +1408,13 @@
     $('portsBody').addEventListener('click', async (e) => {
       const button = e.target.closest('[data-stop-project-tunnel]');
       if (!button) return;
-      setBusy(button, true, 'Memutuskan...');
+      setBusy(button, true, 'Disconnecting...');
       try {
         const data = await requestJson('/api/ngrok/project/disconnect', { method: 'POST' });
         if (!data.ok) throw new Error(data.message || 'Failed to disconnect Ngrok');
         await loadProjectNgrokStatus();
         await loadPorts();
-        await notify({ icon: 'success', title: 'Tunnel project diputus', text: data.message, timer: 1600, showConfirmButton: false });
+        await notify({ icon: 'success', title: 'Project tunnel disconnected', text: data.message, timer: 1600, showConfirmButton: false });
       } catch (error) {
         await notifyError('Failed to disconnect Ngrok', error.message);
       }
@@ -1199,7 +1450,7 @@
           htmlContainer: 'addport-swal-html',
           actions: 'addport-swal-actions'
         },
-        confirmButtonText: 'Tambahkan',
+        confirmButtonText: 'Add',
         showCancelButton: true,
         cancelButtonText: 'Cancel',
         allowOutsideClick: false,
@@ -1222,7 +1473,7 @@
       const addPortButton = $('addPortBtn');
       const addPortButtonHtml = addPortButton.innerHTML;
       addPortButton.disabled = true;
-      addPortButton.innerHTML = '<i class="fa-solid fa-link"></i><span>Membuat link...</span>';
+      addPortButton.innerHTML = '<i class="fa-solid fa-link"></i><span>Creating link...</span>';
 
       try {
         const data = await requestJson('/api/ports/expose', {
@@ -1275,7 +1526,7 @@
           body: JSON.stringify({ port })
         });
         if (!data.ok) throw new Error(data.message || 'Failed to remove port');
-        await notify({ icon: 'success', title: 'Port dihapus', text: data.message, timer: 1500, showConfirmButton: false });
+        await notify({ icon: 'success', title: 'Port removed', text: data.message, timer: 1500, showConfirmButton: false });
         await loadPorts();
       } catch (err) {
         notifyError('Failed to remove port', err.message);
@@ -1303,7 +1554,7 @@
           body: JSON.stringify({ port })
         });
         if (!data.ok) throw new Error(data.message || 'Failed to stop tunnel');
-        notify({ icon: 'success', title: 'Tunnel dihentikan', text: data.message, timer: 1500, showConfirmButton: false });
+        notify({ icon: 'success', title: 'Tunnel stopped', text: data.message, timer: 1500, showConfirmButton: false });
         await loadPorts();
       } catch (err) {
         notifyError('Failed', err.message);
@@ -1488,7 +1739,7 @@
       try {
         const data = await requestJson('/api/logs/clear', jsonPost({}));
         if (!data.ok) throw new Error(data.message || 'Failed to clear logs');
-        notify({ icon: 'success', title: 'Log dikosongkan', text: data.message, timer: 1500, showConfirmButton: false });
+        notify({ icon: 'success', title: 'Logs cleared', text: data.message, timer: 1500, showConfirmButton: false });
         await loadLogs();
       } catch (err) {
         notifyError('Failed to clear log', err.message);
@@ -1519,7 +1770,11 @@
     function setSettingsMsg(text, type) {
       const el = $('settingsMsg');
       if (!el) return;
-      const colors = { error: '#fda4c4', success: '#f5f5f5' };
+      if (isSshNotConnected(text)) {
+        text = 'SSH not connected';
+        type = 'warning';
+      }
+      const colors = { error: '#fda4c4', success: '#f5f5f5', warning: '#f59e0b' };
       el.textContent = text || '';
       el.style.color = colors[type] || '';
     }
@@ -1548,7 +1803,7 @@
         $('setNgrokToken').value = '';
         $('setNgrokToken').placeholder = ngrokTokenSaved
           ? 'Token stored · type to replace'
-          : 'Masukkan authtoken Ngrok';
+          : 'Enter Ngrok authtoken';
         syncNoAuthUi();
         setSettingsMsg('Settings dimuat.', 'success');
         loadStatus();
@@ -1591,7 +1846,7 @@
       const disconnect = button.dataset.connected === 'true';
       button.disabled = true;
       button.innerHTML = disconnect
-        ? '<i class="fa-solid fa-link-slash"></i> <span>Memutuskan...</span>'
+        ? '<i class="fa-solid fa-link-slash"></i> <span>Disconnecting...</span>'
         : '<i class="fa-solid fa-link"></i> <span>Connecting...</span>';
       try {
         if (disconnect) {
@@ -1599,7 +1854,7 @@
           if (!data.ok) throw new Error(data.message || 'Failed to disconnect Ngrok');
           await loadProjectNgrokStatus();
           await loadPorts();
-          await notify({ icon: 'success', title: 'Tunnel diputus', text: data.message, timer: 1600, showConfirmButton: false });
+          await notify({ icon: 'success', title: 'Tunnel disconnected', text: data.message, timer: 1600, showConfirmButton: false });
           return;
         }
 
@@ -1611,10 +1866,10 @@
           icon: 'success',
           title: 'Project connected to Ngrok',
           html: `<div class="swal2-detail">
-            <div class="swal2-detail-row"><span>URL publik</span><b><a href="${esc(data.url)}" rel="noopener noreferrer" target="_blank">${esc(data.url)}</a></b></div>
-            <div class="swal2-detail-row"><span>Port project</span><b>${esc(String(data.port))}</b></div>
+            <div class="swal2-detail-row"><span>Public URL</span><b><a href="${esc(data.url)}" rel="noopener noreferrer" target="_blank">${esc(data.url)}</a></b></div>
+            <div class="swal2-detail-row"><span>Project port</span><b>${esc(String(data.port))}</b></div>
             <div class="swal2-detail-row"><span>Username</span><b>${esc(data.username)}</b></div>
-            <div class="swal2-detail-row"><span>Password Basic Auth</span><b>${esc(data.password)}</b></div>
+            <div class="swal2-detail-row"><span>Basic Auth password</span><b>${esc(data.password)}</b></div>
           </div>`
         });
       } catch (e) {
@@ -1649,22 +1904,170 @@
         }
         $('setNgrokToken').placeholder = ngrokTokenSaved
           ? 'Token stored · type to replace'
-          : 'Masukkan authtoken Ngrok';
+          : 'Enter Ngrok authtoken';
         if (data.status) setStatusUi(data.status);
-        setSettingsMsg(data.message || 'Tersimpan.', data.sshOk ? 'success' : 'error');
-        await notify({
-          icon: data.sshOk ? 'success' : 'warning',
-          title: data.sshOk ? 'Connected' : 'Tersimpan',
-          text: data.message || 'Settings saved',
-          timer: data.sshOk ? 1500 : 3000,
-          showConfirmButton: !data.sshOk
-        });
+        if (data.sshOk) {
+          setSettingsMsg(data.message || 'Settings saved and SSH connected.', 'success');
+          await notify({
+            icon: 'success',
+            title: 'Connected',
+            text: data.message || 'Settings saved',
+            timer: 1500,
+            showConfirmButton: false
+          });
+        } else {
+          setSettingsMsg('SSH not connected', 'warning');
+          await notify({
+            icon: 'info',
+            title: 'SSH not connected',
+            text: 'Settings saved. Connect SSH in Settings first.',
+            timer: 3000,
+            showConfirmButton: true
+          });
+        }
       } catch (e) {
         setSettingsMsg('Error: ' + e.message, 'error');
         await notifyError('Failed', e.message);
       } finally {
         setBusy(button, false);
       }
+    }
+
+    const SSH_PLACEHOLDER_USERS = ['your_token', 'token_anda', 'your_username', 'username'];
+
+    function isSshPlaceholderUser(value) {
+      return SSH_PLACEHOLDER_USERS.includes(String(value || '').trim().toLowerCase());
+    }
+
+    function isSshConfigured(status) {
+      const host = String((status && status.sshHost) || '').trim();
+      const username = String((status && status.sshUsername) || '').trim();
+      return Boolean(host && username && !isSshPlaceholderUser(username));
+    }
+
+    function sshSetupFields(status) {
+      const host = esc(status && status.sshHost && status.sshHost !== '127.0.0.1' ? status.sshHost : '');
+      const port = esc(String(status && status.sshPort ? status.sshPort : 22));
+      const rawUser = status && status.sshUsername ? String(status.sshUsername) : '';
+      const user = esc(isSshPlaceholderUser(rawUser) ? '' : rawUser);
+      return `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;text-align:left;">
+          <div class="set-field set-full">
+            <label for="setupSshHost">Host</label>
+            <input class="input" id="setupSshHost" placeholder="hostname or IP" value="${host}" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="set-field">
+            <label for="setupSshPort">Port</label>
+            <input class="input" id="setupSshPort" type="number" min="1" max="65535" placeholder="22" value="${port}">
+          </div>
+          <div class="set-field">
+            <label for="setupSshUser">Username / Token</label>
+            <input class="input" id="setupSshUser" placeholder="username or token" value="${user}" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="set-field set-full">
+            <label for="setupSshPass">Password <small>optional</small></label>
+            <input class="input" id="setupSshPass" type="password" placeholder="Leave empty when using a key or token" autocomplete="new-password">
+          </div>
+          <div class="set-field set-full">
+            <label for="setupSshKeyPath">Private Key Path <small>optional</small></label>
+            <input class="input" id="setupSshKeyPath" placeholder="Private key file location" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <label class="set-check set-full" for="setupSshNoAuth">
+            <input id="setupSshNoAuth" type="checkbox">
+            <span><strong>No Auth</strong><small>Use this when the service accepts a token as the username.</small></span>
+          </label>
+        </div>
+      `;
+    }
+
+    async function promptSshSetup(status) {
+      const result = await Swal.fire({
+        title: 'Configuration SSH',
+        html: sshSetupFields(status),
+        width: 520,
+        background: '#19191e',
+        color: '#f4f4f6',
+        focusConfirm: false,
+        showCancelButton: false,
+        showCloseButton: false,
+        confirmButtonText: 'Save & Connect',
+        confirmButtonColor: '#b8b8b8',
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        didOpen: () => {
+          const noAuth = $('setupSshNoAuth');
+          const pass = $('setupSshPass');
+          const keyPath = $('setupSshKeyPath');
+          const sync = () => {
+            pass.disabled = noAuth.checked;
+            keyPath.disabled = noAuth.checked;
+          };
+          noAuth.onchange = sync;
+          sync();
+          $('setupSshHost').focus();
+        },
+        preConfirm: () => {
+          const host = $('setupSshHost').value.trim();
+          const username = $('setupSshUser').value.trim();
+          const port = Number.parseInt($('setupSshPort').value, 10);
+          if (!host) {
+            Swal.showValidationMessage('SSH Host is required');
+            return false;
+          }
+          if (!username) {
+            Swal.showValidationMessage('SSH Username / Token is required');
+            return false;
+          }
+          if (!Number.isFinite(port) || port < 1 || port > 65535) {
+            Swal.showValidationMessage('SSH Port must be between 1 and 65535');
+            return false;
+          }
+          return {
+            host,
+            username,
+            port,
+            password: $('setupSshPass').value,
+            keyPath: $('setupSshKeyPath').value.trim(),
+            noAuth: $('setupSshNoAuth').checked
+          };
+        }
+      });
+
+      if (!result.isConfirmed || !result.value) return;
+      const values = result.value;
+      try {
+        const data = await requestJson('/api/settings', jsonPost({
+          SSH_HOST: values.host,
+          SSH_PORT: values.port,
+          SSH_USERNAME: values.username,
+          SSH_PASSWORD: values.noAuth ? '' : values.password,
+          SSH_PRIVATE_KEY_PATH: values.noAuth ? '' : values.keyPath,
+          SSH_NO_AUTH: values.noAuth ? 'true' : 'false'
+        }));
+        if (!data.ok) throw new Error(data.message || 'Failed to save SSH configuration');
+        if (data.status) setStatusUi(data.status);
+        await loadSettings().catch(() => {});
+        if (data.sshOk) {
+          notify({ icon: 'success', title: 'SSH connected', text: data.message || 'The SSH connection is ready.', timer: 1600, showConfirmButton: false });
+          connectTerminal(false).catch(() => {});
+        } else {
+          await notify({
+            icon: 'info',
+            title: 'SSH not connected',
+            text: 'Configuration saved. Check the host, port, and login details, then connect again.'
+          });
+        }
+      } catch (e) {
+        await notifyError('SSH configuration failed', e.message);
+      }
+    }
+
+    async function bootstrapStatus() {
+      try {
+        const status = await requestJson('/ssh/status');
+        setStatusUi(status);
+        if (!isSshConfigured(status)) await promptSshSetup(status);
+      } catch (_) {}
     }
 
     function authLabel(mode) {
@@ -1717,19 +2120,19 @@
       const result = await notify({ icon: 'warning', title: 'Reset setup?', text: 'All connection settings will be cleared.', showCancelButton: true, confirmButtonText: 'Reset', confirmButtonColor: '#e11d48' });
       if (!result.isConfirmed) return;
       const button = $('resetSettingsBtn');
-      setBusy(button, true, 'Mereset...');
-      setSettingsMsg('Mereset setup...');
+      setBusy(button, true, 'Resetting...');
+      setSettingsMsg('Resetting setup...');
       try {
         const data = await requestJson('/api/settings/reset', { method: 'POST' });
         if (!data.ok) throw new Error(data.message || 'Reset failed');
         ['setHost', 'setPort', 'setUser', 'setPass', 'setKeyPath', 'setAppPort', 'setApiKey', 'setNgrokToken'].forEach((id) => { $(id).value = ''; });
         ngrokTokenSaved = false;
-        $('setNgrokToken').placeholder = 'Masukkan authtoken Ngrok';
+        $('setNgrokToken').placeholder = 'Enter Ngrok authtoken';
         $('setNoAuth').checked = false;
         syncNoAuthUi();
         if (data.status) setStatusUi(data.status);
-        setSettingsMsg(data.message || 'Setup direset.', 'success');
-        notify({ icon: 'success', title: 'Direset', text: data.message || 'All fields cleared', timer: 1500, showConfirmButton: false });
+        setSettingsMsg(data.message || 'Setup reset.', 'success');
+        notify({ icon: 'success', title: 'Reset', text: data.message || 'All fields cleared', timer: 1500, showConfirmButton: false });
       } catch (e) {
         setSettingsMsg('Error: ' + e.message, 'error');
         notifyError('Reset failed', e.message);
@@ -1755,7 +2158,7 @@
     });
     $('setNoAuth').onchange = syncNoAuthUi;
 
-    loadStatus();
+    bootstrapStatus();
     loadSystem();
     setInterval(loadStatus, 5000);
     setInterval(loadSystem, 10000);

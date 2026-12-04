@@ -1,7 +1,4 @@
 {
-  "pkg": {
-    "icon": "public/favicon.ico"
-  },
   "name": "vyssh",
   "version": "1.0.0",
   "description": "VySSH - Express server to keep the SSH connection online",
@@ -11,6 +8,13 @@
   "bin": {
     "vyssh": "src/cli.js"
   },
+  "files": [
+    "src",
+    "public",
+    "private",
+    "README.md",
+    "LICENSE"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fareldev-hub/vyssh.git"
@@ -40,7 +44,6 @@
     "test": "test"
   },
   "devDependencies": {
-    "pkg": "^5.8.0",
     "png-to-ico": "^3.0.2"
   },
   "keywords": [],

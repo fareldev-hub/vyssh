@@ -1,4 +1,5 @@
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const http = require("http");
 const crypto = require("crypto");
@@ -25,8 +26,10 @@ const {
   authMode
 } = require("./config");
 const { testSshConnection } = require("./sshTester");
+const { paths, ensureDataDir } = require("./paths");
 
-const LOG_FILE = path.join(__dirname, "../app.log");
+ensureDataDir();
+const LOG_FILE = paths.log;
 
 function isSafeRelativePath(input) {
   if (typeof input !== "string" || input.length === 0) return false;
@@ -110,7 +113,8 @@ function requireAuth(req, res, next) {
 app.use(rateLimiter);
 
 app.get("/private/web.js", (req, res) => {
-  if (req.get("X-VySSH-Web") !== "1" || req.get("Sec-Fetch-Dest") !== "empty") {
+  if (req.get("X-VySSH-Web") !== "1") {
+    res.setHeader("Cache-Control", "no-store");
     return res.redirect(302, "/404.html");
   }
   res.setHeader("Cache-Control", "no-store");
@@ -281,16 +285,17 @@ app.post("/ssh/test", requireAuth, async (req, res) => {
   }
 });
 
+const uploadTempDir = path.join(os.tmpdir(), "vyssh-uploads");
+try {
+  fs.mkdirSync(uploadTempDir, { recursive: true });
+} catch (_) {}
+
 const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    const name = file.originalname || "";
-    const ext = name.split(".").pop().toLowerCase();
-    const allowed = ["txt", "log", "json", "md", "csv", "xml", "yaml", "yml", "sh", "py", "js", "ts", "html", "css", "jpg", "jpeg", "png", "gif", "webp", "pdf", "zip", "tar", "gz"];
-    if (!allowed.includes(ext)) return cb(new Error("File type not allowed"), false);
-    cb(null, true);
-  }
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadTempDir),
+    filename: (_req, _file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(8).toString("hex")}`)
+  }),
+  limits: { fileSize: 1024 * 1024 * 1024 }
 });
 
 function sftpReaddir(sftp, dirPath) {
@@ -339,18 +344,109 @@ function sftpRmdir(sftp, p) {
   });
 }
 
-async function sftpDeleteRecursive(sftp, targetPath) {
+async function sftpCollectEntries(sftp, targetPath, list = []) {
   const stats = await sftpStat(sftp, targetPath);
-  if (stats.isDirectory()) {
-    const items = await sftpReaddir(sftp, targetPath);
-    for (const item of items) {
-      if (item.name === "." || item.name === "..") continue;
-      await sftpDeleteRecursive(sftp, path.posix.join(targetPath, item.name));
-    }
-    await sftpRmdir(sftp, targetPath);
-  } else {
-    await sftpUnlink(sftp, targetPath);
+  if (!stats.isDirectory()) {
+    list.push({ path: targetPath, isDir: false });
+    return list;
   }
+  list.push({ path: targetPath, isDir: true });
+  const items = await sftpReaddir(sftp, targetPath);
+  for (const item of items) {
+    if (item.name === "." || item.name === "..") continue;
+    await sftpCollectEntries(sftp, path.posix.join(targetPath, item.name), list);
+  }
+  return list;
+}
+
+const FILE_JOB_TTL_MS = 5 * 60 * 1000;
+const fileJobs = new Map();
+
+function fileJobSnapshot(job) {
+  const total = job.total || 0;
+  const processed = job.processed || 0;
+  return {
+    id: job.id,
+    type: job.type,
+    status: job.status,
+    total,
+    processed,
+    percent: job.status === "done" ? 100 : total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : null,
+    current: job.current || "",
+    message: job.message || "",
+    error: job.error || null,
+    result: job.result || null,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt || null
+  };
+}
+
+function broadcastFileJob(job) {
+  if (!job.clients || !job.clients.size) return;
+  const payload = `data: ${JSON.stringify(fileJobSnapshot(job))}\n\n`;
+  for (const client of job.clients) {
+    try {
+      client.write(payload);
+    } catch (_) {
+      job.clients.delete(client);
+    }
+  }
+}
+
+function createFileJob(type, message) {
+  const job = {
+    id: crypto.randomBytes(12).toString("hex"),
+    type,
+    status: "running",
+    total: 0,
+    processed: 0,
+    current: "",
+    message: message || "",
+    error: null,
+    result: null,
+    startedAt: Date.now(),
+    finishedAt: null,
+    clients: new Set()
+  };
+  fileJobs.set(job.id, job);
+  return job;
+}
+
+function updateFileJob(job, patch) {
+  Object.assign(job, patch);
+  broadcastFileJob(job);
+}
+
+function closeFileJobClients(job) {
+  for (const client of job.clients) {
+    try {
+      client.end();
+    } catch (_) {}
+  }
+  job.clients.clear();
+}
+
+function finishFileJob(job, result) {
+  job.status = "done";
+  job.result = result || null;
+  job.finishedAt = Date.now();
+  job.current = "";
+  job.message = "Completed";
+  broadcastFileJob(job);
+  closeFileJobClients(job);
+  const timer = setTimeout(() => fileJobs.delete(job.id), FILE_JOB_TTL_MS);
+  if (timer.unref) timer.unref();
+}
+
+function failFileJob(job, message) {
+  job.status = "error";
+  job.error = message || "Operation failed";
+  job.finishedAt = Date.now();
+  job.message = job.error;
+  broadcastFileJob(job);
+  closeFileJobClients(job);
+  const timer = setTimeout(() => fileJobs.delete(job.id), FILE_JOB_TTL_MS);
+  if (timer.unref) timer.unref();
 }
 
 function resolveRemotePath(input) {
@@ -405,21 +501,123 @@ app.post("/api/files/upload", requireAuth, upload.single("file"), async (req, re
   try {
     if (!req.file) return res.status(400).json({ ok: false, message: "File must be uploaded (field: file)" });
     const dirPath = resolveRemotePath(req.query.path || req.body.path || ".");
-    const target = path.posix.join(dirPath, req.file.originalname);
+    const originalName = path.posix.basename(String(req.file.originalname || "upload.bin").replace(/\\/g, "/"));
+    if (!originalName || originalName === "." || originalName === "..") throw new Error("Invalid file name");
+    const target = path.posix.join(dirPath, originalName);
     sftp = await sshManager.getSFTP();
     await new Promise((resolve, reject) => {
-      const stream = sftp.createWriteStream(target);
-      stream.on("close", resolve);
-      stream.on("error", reject);
-      stream.end(req.file.buffer);
+      const readStream = fs.createReadStream(req.file.path);
+      const writeStream = sftp.createWriteStream(target);
+      readStream.on("error", reject);
+      writeStream.on("error", reject);
+      writeStream.on("close", resolve);
+      readStream.pipe(writeStream);
     });
     res.json({ ok: true, path: target });
   } catch (err) {
-    res.status(500).json({ ok: false, message: "Upload failed" });
+    if (!res.headersSent) res.status(500).json({ ok: false, message: err && err.message ? err.message : "Upload failed" });
+  } finally {
+    if (sftp) try { sftp.end(); } catch (_) {}
+    if (req.file && req.file.path) fs.unlink(req.file.path, () => {});
+  }
+});
+
+function shQuote(value) {
+  return `'` + String(value).replace(/'/g, "'\\''") + `'`;
+}
+
+function normalizeArchiveName(name, format, sourceName) {
+  let raw = String(name || "").trim().replace(/\\/g, "/");
+  raw = path.posix.basename(raw);
+  if (!raw || raw === "." || raw === "..") throw new Error("Invalid archive name");
+  raw = raw.replace(/\.(zip|tar\.gz|tgz|tar|tar\.bz2|tbz2|tar\.xz|txz)$/i, "");
+  if (!raw) raw = "archive";
+  let result = raw + (format === "zip" ? ".zip" : ".tar.gz");
+  if (result === sourceName) result = sourceName + "-backup" + (format === "zip" ? ".zip" : ".tar.gz");
+  return result;
+}
+
+function archiveKindForName(name) {
+  const lower = String(name || "").toLowerCase();
+  if (lower.endsWith(".zip")) return "zip";
+  if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz")) return "tar.gz";
+  if (lower.endsWith(".tar.bz2") || lower.endsWith(".tbz2")) return "tar.bz2";
+  if (lower.endsWith(".tar.xz") || lower.endsWith(".txz")) return "tar.xz";
+  if (lower.endsWith(".tar")) return "tar";
+  return null;
+}
+
+function archiveFolderName(name) {
+  const base = String(name || "").replace(/\.(zip|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar)$/i, "");
+  return base || String(name || "extracted");
+}
+
+async function runDeleteJob(job, targetPath) {
+  let sftp = null;
+  try {
+    sftp = await sshManager.getSFTP();
+    updateFileJob(job, { message: "Scanning..." });
+    const entries = await sftpCollectEntries(sftp, targetPath);
+    if (entries.length === 0) throw new Error("Delete target was not found");
+    updateFileJob(job, { total: entries.length, processed: 0, message: "Deleting..." });
+    const files = entries.filter((entry) => !entry.isDir);
+    const dirs = entries.filter((entry) => entry.isDir).reverse();
+    for (const entry of [...files, ...dirs]) {
+      updateFileJob(job, { current: entry.path });
+      if (entry.isDir) await sftpRmdir(sftp, entry.path);
+      else await sftpUnlink(sftp, entry.path);
+      updateFileJob(job, { processed: job.processed + 1 });
+    }
+    finishFileJob(job, { path: targetPath, removed: entries.length });
+  } catch (err) {
+    failFileJob(job, err && err.message ? err.message : "Failed to delete");
   } finally {
     if (sftp) try { sftp.end(); } catch (_) {}
   }
-});
+}
+
+async function runCompressJob(job, options) {
+  try {
+    updateFileJob(job, { message: `Compressing ${options.sourceName}...` });
+    const archiveRef = `./${options.archiveName}`;
+    const sourceRef = `./${options.sourceName}`;
+    const command = options.format === "zip"
+      ? `cd ${shQuote(options.dirPath)} && zip -r -q ${shQuote(archiveRef)} ${shQuote(sourceRef)}`
+      : `cd ${shQuote(options.dirPath)} && tar -czf ${shQuote(archiveRef)} ${shQuote(sourceRef)}`;
+    const result = await sshManager.exec(command);
+    if (result.code !== 0) {
+      const detail = String(result.stderr || result.stdout || "").trim();
+      throw new Error(detail ? detail : `Compression failed with exit code ${result.code}`);
+    }
+    finishFileJob(job, { path: path.posix.join(options.dirPath, options.archiveName), format: options.format });
+  } catch (err) {
+    failFileJob(job, err && err.message ? err.message : "Compression failed");
+  }
+}
+
+async function runExtractJob(job, options) {
+  try {
+    const kind = archiveKindForName(options.archiveName);
+    if (!kind) throw new Error("Unsupported archive format");
+    updateFileJob(job, { message: `Extracting ${options.archiveName}...` });
+    const archiveRef = `./${options.archiveName}`;
+    let command;
+    if (kind === "zip") {
+      command = `cd ${shQuote(options.dirPath)} && mkdir -p ${shQuote(options.destName)} && unzip -o -q ${shQuote(archiveRef)} -d ${shQuote(options.destName)}`;
+    } else {
+      const flag = kind === "tar" ? "" : kind === "tar.gz" ? "z" : kind === "tar.bz2" ? "j" : "J";
+      command = `cd ${shQuote(options.dirPath)} && mkdir -p ${shQuote(options.destName)} && tar -x${flag}f ${shQuote(archiveRef)} -C ${shQuote(options.destName)}`;
+    }
+    const result = await sshManager.exec(command);
+    if (result.code !== 0) {
+      const detail = String(result.stderr || result.stdout || "").trim();
+      throw new Error(detail ? detail : `Extraction failed with exit code ${result.code}`);
+    }
+    finishFileJob(job, { path: path.posix.join(options.dirPath, options.destName), kind });
+  } catch (err) {
+    failFileJob(job, err && err.message ? err.message : "Extraction failed");
+  }
+}
 
 app.post("/api/files/mkdir", requireAuth, async (req, res) => {
   let sftp = null;
@@ -435,24 +633,81 @@ app.post("/api/files/mkdir", requireAuth, async (req, res) => {
   }
 });
 
-app.post("/api/files/delete", requireAuth, async (req, res) => {
-  let sftp = null;
+app.post("/api/files/delete", requireAuth, (req, res) => {
   try {
     const target = resolveRemotePath(req.body?.path);
-    const recursive = !!req.body?.recursive;
-    sftp = await sshManager.getSFTP();
-    if (recursive) {
-      await sftpDeleteRecursive(sftp, target);
-    } else {
-      const stats = await sftpStat(sftp, target);
-      if (stats.isDirectory()) await sftpRmdir(sftp, target);
-      else await sftpUnlink(sftp, target);
-    }
-    res.json({ ok: true, path: target });
+    if (!target || target === ".") throw new Error("Invalid delete target");
+    const job = createFileJob("delete", "Preparing deletion...");
+    setImmediate(() => runDeleteJob(job, target));
+    res.json({ ok: true, jobId: job.id, path: target });
   } catch (err) {
-    res.status(500).json({ ok: false, message: "Failed to delete" });
-  } finally {
-    if (sftp) try { sftp.end(); } catch (_) {}
+    res.status(400).json({ ok: false, message: "Failed to start deletion" });
+  }
+});
+
+app.get("/api/files/jobs/:id", requireAuth, (req, res) => {
+  const job = fileJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ ok: false, message: "Job not found" });
+  res.json({ ok: true, job: fileJobSnapshot(job) });
+});
+
+app.get("/api/files/jobs/:id/events", requireAuth, (req, res) => {
+  const job = fileJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ ok: false, message: "Job not found" });
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  if (res.flushHeaders) res.flushHeaders();
+  res.write(`data: ${JSON.stringify(fileJobSnapshot(job))}\n\n`);
+  if (job.status !== "running") {
+    return res.end();
+  }
+  job.clients.add(res);
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(": ping\n\n");
+    } catch (_) {}
+  }, 15000);
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    job.clients.delete(res);
+  });
+});
+
+app.post("/api/files/compress", requireAuth, (req, res) => {
+  try {
+    const dirPath = resolveRemotePath(req.body?.dir || req.body?.path || ".");
+    const sourceName = path.posix.basename(String(req.body?.name || "").replace(/\\/g, "/"));
+    const format = String(req.body?.format || "zip").toLowerCase();
+    const toolMap = { zip: "zip", "tar.gz": "tar" };
+    if (!sourceName || sourceName === "." || sourceName === "..") throw new Error("Invalid source path");
+    if (!toolMap[format]) throw new Error("Unsupported compression format");
+    const archiveName = normalizeArchiveName(req.body?.archiveName || sourceName, format, sourceName);
+    const sourcePath = path.posix.join(dirPath, sourceName);
+    const archivePath = path.posix.join(dirPath, archiveName);
+    const job = createFileJob("compress", "Preparing compression...");
+    setImmediate(() => runCompressJob(job, { dirPath, sourceName, format, archiveName }));
+    res.json({ ok: true, jobId: job.id, path: archivePath, source: sourcePath, format });
+  } catch (err) {
+    res.status(400).json({ ok: false, message: err && err.message ? err.message : "Failed to start compression" });
+  }
+});
+
+app.post("/api/files/extract", requireAuth, (req, res) => {
+  try {
+    const dirPath = resolveRemotePath(req.body?.dir || req.body?.path || ".");
+    const archiveName = path.posix.basename(String(req.body?.name || "").replace(/\\/g, "/"));
+    if (!archiveName || archiveName === "." || archiveName === "..") throw new Error("Invalid archive name");
+    if (!archiveKindForName(archiveName)) throw new Error("Unsupported archive format");
+    const destName = path.posix.basename(String(req.body?.dest || archiveFolderName(archiveName)).replace(/\\/g, "/"));
+    if (!destName || destName === "." || destName === "..") throw new Error("Invalid destination folder");
+    const archivePath = path.posix.join(dirPath, archiveName);
+    const job = createFileJob("extract", "Preparing extraction...");
+    setImmediate(() => runExtractJob(job, { dirPath, archiveName, destName }));
+    res.json({ ok: true, jobId: job.id, path: path.posix.join(dirPath, destName), archive: archivePath });
+  } catch (err) {
+    res.status(400).json({ ok: false, message: err && err.message ? err.message : "Failed to start extraction" });
   }
 });
 
@@ -1181,7 +1436,7 @@ wss.on("connection", async (ws, req) => {
     return;
   }
   if (st.status !== "connected") {
-    ws.send("\r\n[SSH] Not connected.\r\n");
+    ws.send("\r\n[SSH] SSH not connected.\r\n");
     ws.close();
     return;
   }
@@ -1355,6 +1610,21 @@ app.post("/api/settings/import", requireAuth, async (req, res) => {
   } catch (err) {
     res.status(500).json({ ok: false, message: "Failed to import configuration" });
   }
+});
+
+app.use((err, req, res, next) => {
+  if (err && err instanceof multer.MulterError) {
+    const message = err.code === "LIMIT_FILE_SIZE"
+      ? "File too large (maximum 1 GB)"
+      : err.code === "LIMIT_FILE_COUNT"
+        ? "Too many files selected"
+        : err.message || "Upload failed";
+    if (!res.headersSent) return res.status(400).json({ ok: false, message });
+    return res.end();
+  }
+  if (res.headersSent) return next(err);
+  console.error("[HTTP] Unhandled error:", err && err.stack ? err.stack : err);
+  res.status(500).json({ ok: false, message: "Internal server error" });
 });
 
 server.listen(appPort, () => {

@@ -2,6 +2,7 @@
 "use strict";
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const net = require("net");
 const http = require("http");
@@ -11,10 +12,13 @@ const readline = require("readline");
 const pkg = require("../package.json");
 const { readConfig, validatePort, buildSshConfig } = require("./config");
 
-const ROOT = path.resolve(__dirname, "..");
+const runtime = require("./paths");
+runtime.ensureDataDir();
+runtime.migrateLegacyFiles();
+const ROOT = runtime.ROOT;
 const SERVER_ENTRY = path.join(ROOT, "src", "server.js");
-const PID_FILE = path.join(ROOT, "app.pid");
-const LOG_FILE = path.join(ROOT, "app.log");
+const PID_FILE = runtime.paths.pid;
+const LOG_FILE = runtime.paths.log;
 
 const useColor = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
 
@@ -173,6 +177,7 @@ const COMMANDS = [
   { id: "restart", name: "restart", aliases: [] },
   { id: "status", name: "status", aliases: ["st"] },
   { id: "logs", name: "logs", aliases: ["log"] },
+  { id: "uninstall", name: "uninstall", aliases: ["remove", "uninst"] },
   { id: "help", name: "help", aliases: ["h", "?"] },
   { id: "version", name: "version", aliases: ["v"] }
 ];
@@ -184,6 +189,7 @@ const HELP_ROWS = [
   { usage: "vyssh restart", alias: "-", desc: "Restart the server" },
   { usage: "vyssh status", alias: "st", desc: "Show the server status" },
   { usage: "vyssh logs [n]", alias: "log", desc: "Show the last n log lines (default 30)" },
+  { usage: "vyssh uninstall", alias: "remove", desc: "Stop the server and remove the VySSH installation" },
   { usage: "vyssh help", alias: "-h", desc: "Show this help" },
   { usage: "vyssh version", alias: "-v", desc: "Show the version" }
 ];
@@ -198,7 +204,8 @@ const HELP_EXAMPLES = [
   { cmd: "vyssh", desc: "Open the monitor" },
   { cmd: "vyssh start -b", desc: "Run in the background" },
   { cmd: "vyssh logs 100", desc: "Show the last 100 log lines" },
-  { cmd: "vyssh stop", desc: "Stop all background servers" }
+  { cmd: "vyssh stop", desc: "Stop all background servers" },
+  { cmd: "vyssh uninstall", desc: "Stop the server and remove the installation" }
 ];
 
 function gradient(text, from, to) {
@@ -247,8 +254,174 @@ function appPort() {
   return validatePort(readConfig().PORT) || 3000;
 }
 
+function isUsableIpv4(value) {
+  if (typeof value !== "string" || !/^(\d{1,3}\.){3}\d{1,3}$/.test(value)) return false;
+  const parts = value.split(".").map(Number);
+  if (parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  if (parts[0] === 0 || parts[0] === 127 || parts[0] === 255) return false;
+  if (parts[0] === 169 && parts[1] === 254) return false;
+  return true;
+}
+
+function isPrivateIpv4(value) {
+  return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(value);
+}
+
+function defaultRouteInterface() {
+  try {
+    const out = execFileSync("ip", ["route", "show", "default"], {
+      encoding: "utf8",
+      timeout: 1200
+    });
+    const match = out.match(/\bdev\s+(\S+)/);
+    return match ? match[1] : "";
+  } catch (_) {
+    return "";
+  }
+}
+
+function isWsl() {
+  if (process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP) return true;
+  try {
+    return /microsoft/i.test(fs.readFileSync("/proc/version", "utf8"));
+  } catch (_) {
+    return false;
+  }
+}
+
+function parseWindowsIpconfig(output) {
+  const blocks = [];
+  let current = null;
+
+  for (const raw of String(output || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/\S:\s*$/.test(line)) {
+      current = { name: line.replace(/:\s*$/, "").trim(), ips: [] };
+      blocks.push(current);
+      continue;
+    }
+    if (!current || !/IPv4/i.test(line)) continue;
+    const match = line.match(/\b(\d{1,3}\.){3}\d{1,3}\b/);
+    if (match && isUsableIpv4(match[0])) current.ips.push(match[0]);
+  }
+
+  const usable = blocks
+    .filter((block) => block.ips.length)
+    .filter((block) => !/vEthernet|WSL|Docker|Virtual|Loopback|Teredo|isatap|Bluetooth/i.test(block.name))
+    .map((block) => {
+      let score = 0;
+      if (/wi-?fi|wlan|wireless|nirkabel/i.test(block.name)) score += 30;
+      else if (/ethernet|lan/i.test(block.name)) score += 20;
+      return { ...block, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  return usable[0]?.ips[0] || "";
+}
+
+let windowsHostIpCache = null;
+
+function windowsHostIpv4() {
+  if (windowsHostIpCache !== null) return windowsHostIpCache;
+  windowsHostIpCache = "";
+
+  try {
+    const mode = execFileSync("wslinfo", ["--networking-mode"], {
+      encoding: "utf8",
+      timeout: 1200
+    }).trim();
+    if (mode === "mirrored") return windowsHostIpCache;
+  } catch (_) {
+    /* ignore */
+  }
+
+  const ipconfigExecutables = [
+    "/mnt/c/Windows/System32/ipconfig.exe",
+    "ipconfig.exe"
+  ];
+  for (const exe of ipconfigExecutables) {
+    try {
+      const out = execFileSync(exe, [], { encoding: "utf8", timeout: 3000 });
+      const ip = parseWindowsIpconfig(out);
+      if (ip) {
+        windowsHostIpCache = ip;
+        return windowsHostIpCache;
+      }
+    } catch (_) {
+      /* try the next command */
+    }
+  }
+
+  const script = [
+    "$ips = @();",
+    "try { $ips = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null -and $_.NetAdapter.Status -eq 'Up' } | ForEach-Object { $_.IPv4Address.IPAddress } } catch {};",
+    "if (-not $ips) { $ips = Get-CimInstance Win32_NetworkAdapterConfiguration | Where-Object { $_.IPEnabled -and $_.DefaultIPGateway } | ForEach-Object { $_.IPAddress } };",
+    "$ips | Where-Object { $_ -match '^(\\d{1,3}\\.){3}\\d{1,3}$' } | Select-Object -First 1"
+  ].join(" ");
+
+  const powershellExecutables = [
+    "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+    "powershell.exe"
+  ];
+  for (const exe of powershellExecutables) {
+    try {
+      const out = execFileSync(
+        exe,
+        ["-NoProfile", "-NonInteractive", "-Command", script],
+        { encoding: "utf8", timeout: 6000 }
+      );
+      const ip = out.split(/\s+/).find(isUsableIpv4);
+      if (ip) {
+        windowsHostIpCache = ip;
+        break;
+      }
+    } catch (_) {
+      /* try the next executable */
+    }
+  }
+
+  return windowsHostIpCache;
+}
+
+let localIpCache = "";
+let localIpResolved = false;
+
+function localIpv4() {
+  if (localIpResolved) return localIpCache;
+  localIpResolved = true;
+
+  if (isWsl()) {
+    const hostIp = windowsHostIpv4();
+    if (hostIp) {
+      localIpCache = hostIp;
+      return localIpCache;
+    }
+  }
+
+  const interfaces = os.networkInterfaces();
+  const routeInterface = defaultRouteInterface();
+  const candidates = [];
+
+  for (const name of Object.keys(interfaces)) {
+    for (const net of interfaces[name] || []) {
+      if (!net || net.internal || net.family !== "IPv4" || !isUsableIpv4(net.address)) continue;
+      let score = 0;
+      if (name === routeInterface) score -= 20;
+      if (/^(eth|en|wlan|wl|wlp|enp|eno|ens|wifi|wi-fi)/i.test(name)) score -= 10;
+      if (/docker|veth|br-|virbr|vmnet|vboxnet|tun|tap|wg|tailscale|zt|cni|flannel|kube|cali|dummy/i.test(name)) score += 50;
+      if (isPrivateIpv4(net.address)) score -= 5;
+      candidates.push({ address: net.address, score });
+    }
+  }
+
+  candidates.sort((a, b) => a.score - b.score);
+  localIpCache = candidates[0]?.address || "";
+  return localIpCache;
+}
+
 function appUrl() {
-  return `http:\/\/localhost:${appPort()}`;
+  return `http://${localIpv4() || "127.0.0.1"}:${appPort()}`;
 }
 
 function getJson(pathname, timeoutMs) {
@@ -710,7 +883,7 @@ function buildCards(state) {
   return [
     {
       name: "Application Server",
-      target: `localhost:${state.port}`,
+      target: `${localIpv4() || "127.0.0.1"}:${state.port}`,
       metric: appAvg === null ? "-" : `~${appAvg}ms`,
       status: statusFromList(hist.app, { 0: "Healthy", 1: "Starting", 2: "Unhealthy", idle: "Waiting" }),
       list: hist.app,
@@ -1087,6 +1260,30 @@ function renderServerMonitor(state) {
   process.stdout.write("\u001b[H" + frame + "\u001b[J");
 }
 
+const WAITING_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+let waitingFrame = 0;
+
+function renderWaitingScreen() {
+  const cols = Math.max(termCols(), 20);
+  const rows = Math.max(termRows(), 5);
+  const lines = [];
+  const top = Math.max(Math.floor((rows - 6) / 2), 0);
+  for (let i = 0; i < top; i++) lines.push("");
+
+  const spin = WAITING_FRAMES[waitingFrame % WAITING_FRAMES.length];
+  const dots = ".".repeat(waitingFrame % 4);
+  waitingFrame += 1;
+
+  const localUrl = appUrl();
+
+  lines.push(center(C.accent(spin) + " " + bold(C.text("waiting ssh")) + C.muted(dots), cols));
+  lines.push("");
+  lines.push(center(C.muted("IP  ") + C.silver(localUrl), cols));
+
+  const frame = lines.map((line) => line + "\u001b[K").join("\n");
+  process.stdout.write("\u001b[H" + frame + "\u001b[J");
+}
+
 function leadFor(width) {
   return " ".repeat(Math.max(Math.floor((termCols() - width) / 2), 0));
 }
@@ -1306,6 +1503,15 @@ function spawnDetached() {
   return child;
 }
 
+const SSH_PLACEHOLDER_USERS = new Set(["your_token", "token_anda", "your_username", "username"]);
+
+function isSshConfigured(ssh) {
+  if (!ssh || !ssh.host) return false;
+  const username = String(ssh.username || "").trim();
+  if (!username) return false;
+  return !SSH_PLACEHOLDER_USERS.has(username.toLowerCase());
+}
+
 function runMonitor(startTime) {
   return new Promise((resolve) => {
     let ssh = null;
@@ -1337,13 +1543,15 @@ function runMonitor(startTime) {
     let renderTimer = null;
     let statsTimer = null;
     let logTimer = null;
+    let configTimer = null;
     let stopped = false;
 
     const doRender = () => {
       if (stopped) return;
       state.uptime = formatUptime(Date.now() - startTime);
       state.pid = readPid() || state.pid;
-      renderServerMonitor(state);
+      if (isSshConfigured(state.ssh)) renderServerMonitor(state);
+      else renderWaitingScreen();
     };
 
     const onKeypress = (str, key) => {
@@ -1358,6 +1566,7 @@ function runMonitor(startTime) {
       if (renderTimer) clearInterval(renderTimer);
       if (statsTimer) clearInterval(statsTimer);
       if (logTimer) clearInterval(logTimer);
+      if (configTimer) clearInterval(configTimer);
       process.stdout.removeListener("resize", doRender);
       if (process.stdin.isTTY) {
         process.stdin.removeListener("keypress", onKeypress);
@@ -1389,12 +1598,10 @@ function runMonitor(startTime) {
 
     monitorStop = closeMonitor;
 
-    const sshUsable = Boolean(ssh && ssh.host && !ssh.password);
-
     const refreshStats = async () => {
-      if (stopped || !sshUsable) return;
+      if (stopped || !isSshConfigured(state.ssh)) return;
       const t0 = Date.now();
-      const stats = await fetchSystemStats(ssh);
+      const stats = await fetchSystemStats(state.ssh);
       const ms = Math.max(Date.now() - t0 - CPU_SAMPLE_WAIT_MS, 1);
       if (stopped) return;
       if (!stats) {
@@ -1412,6 +1619,27 @@ function runMonitor(startTime) {
       if (stats.mem) pushSample(h.ram, levelFor(stats.mem.pct, 75, 90), stats.mem.pct);
       if (stats.disk) pushSample(h.disk, levelFor(stats.disk.pct, 75, 90), stats.disk.pct);
       if (stats.loadPct !== undefined) pushSample(h.load, levelFor(stats.loadPct, 70, 100), stats.loadPct);
+    };
+
+    const refreshSshConfig = () => {
+      try {
+        state.ssh = buildSshConfig(readConfig());
+      } catch (_) {
+        state.ssh = null;
+      }
+    };
+
+    const watchSshConfig = () => {
+      if (stopped) return;
+      const wasConfigured = isSshConfigured(state.ssh);
+      refreshSshConfig();
+      const nowConfigured = isSshConfigured(state.ssh);
+      if (nowConfigured && !wasConfigured) {
+        state.sshEver = false;
+        state.sshFails = 0;
+        state.system = null;
+        refreshStats();
+      }
     };
 
     const checkHealth = async () => {
@@ -1455,6 +1683,8 @@ function runMonitor(startTime) {
 
     refreshStats();
     statsTimer = setInterval(refreshStats, 5000);
+
+    configTimer = setInterval(watchSshConfig, 1000);
 
     logTimer = setInterval(refreshLogs, 1000);
   });
@@ -1561,6 +1791,134 @@ async function actionStartBackground() {
     { label: "Status", value: "Active", painter: C.accent }
   ]);
   return true;
+}
+
+async function stopServerForUninstall() {
+  const pids = findServerPids();
+  if (pids.length) {
+    const stop = spinner(`Stopping ${pids.length} server process${pids.length > 1 ? "es" : ""}…`);
+    const { remaining } = await stopAllServers();
+    stop();
+    if (remaining.length) {
+      return { ok: false, remaining };
+    }
+  } else {
+    removePidFile();
+  }
+  return { ok: true, pids };
+}
+
+async function actionUninstall() {
+  const stopResult = await stopServerForUninstall();
+  if (!stopResult.ok) {
+    printCard("Failed to stop server", C.red, [
+      { label: "PID", value: stopResult.remaining.join(", "), painter: C.red },
+      { label: "Cause", value: "Process could not be stopped. Run 'vyssh stop' first.", painter: C.red }
+    ]);
+    return false;
+  }
+
+  const dataDir = runtime.DATA_DIR;
+  const items = [
+    { label: "Server", value: stopResult.pids ? "Stopped" : "Not running", painter: C.accent },
+    { label: "PID file", value: "Removed" }
+  ];
+
+  // Remove the persistent data directory (~/.vyssh-data: config.json, app.log, app.pid).
+  let dataRemoved = false;
+  try {
+    if (fs.existsSync(dataDir)) {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      dataRemoved = true;
+    }
+  } catch (err) {
+    printCard("Warning: could not remove data directory", C.yellow, [
+      { label: "Path", value: dataDir, painter: C.yellow },
+      { label: "Error", value: err.message, painter: C.red }
+    ]);
+  }
+  if (dataRemoved) {
+    items.push({ label: "Data dir", value: dataDir, painter: C.accent });
+  }
+
+  // For a GitHub (install.sh) install, also remove the installation directory
+  // and the CLI wrapper it registered. For an npm install, the package is
+  // removed with `npm uninstall -g vyssh` instead. A global npm install
+  // places the package under a `node_modules` directory, which a standalone
+  // project checkout / GitHub install never does.
+  const npmInstall = path.basename(path.dirname(ROOT)) === "node_modules";
+
+  if (!npmInstall) {
+    const binCandidates = ["/usr/local/bin/vyssh", path.join(os.homedir(), ".local/bin", "vyssh")];
+    const removedPaths = [];
+    for (const binPath of binCandidates) {
+      try {
+        if (fs.existsSync(binPath)) {
+          const content = fs.readFileSync(binPath, "utf8");
+          // Only remove wrappers that actually point at this installation.
+          if (content.includes(ROOT)) {
+            fs.unlinkSync(binPath);
+            removedPaths.push(binPath);
+          }
+        }
+      } catch (_) {}
+    }
+    if (removedPaths.length) {
+      items.push({ label: "CLI command", value: removedPaths.join(", "), painter: C.accent });
+    }
+
+    const rcFiles = [path.join(os.homedir(), ".bashrc"), path.join(os.homedir(), ".zshrc")];
+    const rcCleaned = [];
+    for (const rcFile of rcFiles) {
+      try {
+        if (!fs.existsSync(rcFile)) continue;
+        const content = fs.readFileSync(rcFile, "utf8");
+        const lines = content.split("\n");
+        const filtered = lines.filter((line) => {
+          if (line.trim().startsWith("# Added by vyssh installer")) return false;
+          if (/export PATH=.*\.local\/bin/.test(line)) return false;
+          return true;
+        });
+        if (filtered.length !== lines.length) {
+          fs.writeFileSync(rcFile, filtered.join("\n"));
+          rcCleaned.push(rcFile);
+        }
+      } catch (_) {}
+    }
+    if (rcCleaned.length) {
+      items.push({ label: "Shell config", value: "PATH entry cleaned", painter: C.accent });
+    }
+
+    let dirRemoved = false;
+    // Never delete a git working tree (e.g. a developer's checkout).
+    if (fs.existsSync(path.join(ROOT, ".git"))) {
+      items.push({
+        label: "Install dir",
+        value: "Skipped (git checkout): " + ROOT,
+        painter: C.yellow
+      });
+    } else {
+      try {
+        fs.rmSync(ROOT, { recursive: true, force: true });
+        dirRemoved = true;
+      } catch (err) {
+        printCard("Warning: could not remove installation directory", C.yellow, [
+          { label: "Path", value: ROOT, painter: C.yellow },
+          { label: "Error", value: err.message, painter: C.red }
+        ]);
+      }
+      if (dirRemoved) {
+        items.push({ label: "Install dir", value: ROOT, painter: C.accent });
+      }
+    }
+  } else {
+    items.push({ label: "Package", value: "Remove with: npm uninstall -g vyssh", painter: C.muted });
+  }
+
+  printCard("VySSH uninstalled", C.accent, items,
+    "If vyssh is still on your PATH, open a new terminal or run 'source ~/.bashrc'."
+  );
+  return dataRemoved || items.length > 2;
 }
 
 async function actionStop() {
@@ -1687,6 +2045,8 @@ async function execute(id, args) {
       return await actionStatus();
     case "logs":
       return await actionLogs(Number.parseInt(positional[0], 10));
+    case "uninstall":
+      return await actionUninstall();
     case "help":
       printHelp();
       return true;

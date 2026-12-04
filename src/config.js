@@ -1,7 +1,14 @@
 const fs = require("fs");
 const path = require("path");
+const { paths, ensureDataDir, migrateLegacyFiles } = require("./paths");
 
-const CONFIG_FILE = path.join(__dirname, "../config.json");
+// Runtime config lives in the persistent data dir (~/.vyssh-data) so it
+// survives `npm update` / `npm uninstall`. migrateLegacyFiles moves any
+// older in-project config.json / app.log / app.pid to that location.
+ensureDataDir();
+migrateLegacyFiles();
+
+const CONFIG_FILE = paths.config;
 
 const DEFAULT_CONFIG = {
   PORT: 3000,

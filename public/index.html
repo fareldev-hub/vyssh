@@ -6,7 +6,7 @@
 <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
 <meta content="#0a0a0c" name="theme-color"/>
 <title>VySSH</title>
-<link href="/favicon.png" rel="icon" type="image/png"/>
+<link href="/favicon.svg" rel="icon" type="image/svg+xml"/>
 <link href="https://fonts.googleapis.com" rel="preconnect"/>
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
@@ -86,6 +86,15 @@
     .page-brand h1{font-size:22px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
     .page-brand p{font-size:12px;color:var(--muted);margin-top:2px}
     .topbar-right{display:flex;align-items:center;gap:10px;flex-shrink:0;min-width:0}
+    .donate-btn{
+      display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:0 14px;
+      border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2);color:var(--text);
+      font:600 12.5px var(--font);text-decoration:none;white-space:nowrap;cursor:pointer;
+      transition:background .18s,border-color .18s,box-shadow .18s,transform .18s;
+    }
+    .donate-btn i{font-size:13px;color:var(--accent)}
+    .donate-btn:hover{background:var(--surface-3);border-color:var(--border-strong);transform:translateY(-1px)}
+    .donate-btn:active{transform:translateY(0)}
     .main{width:100%;max-width:1440px;margin:0 auto;padding:32px calc(var(--page-x) + var(--safe-r)) 48px var(--page-x);flex:1;min-width:0}
     .panel{display:none}
     .panel.active{display:block;animation:fade .2s ease}
@@ -490,6 +499,26 @@
     .move-item.disabled:hover{background:transparent}
     .move-body .toolbar{margin-top:14px}
 
+    .fm-progress{margin:0 0 18px}
+    .fm-tasks{display:flex;flex-direction:column;gap:12px;margin:16px 0 0}
+    .fm-task{
+      padding:16px 18px 17px;
+      border:1px solid var(--border);
+      border-radius:var(--radius);
+      background:var(--surface-2);
+    }
+    .fm-task + .fm-task{margin-top:12px}
+    .fm-task-head{display:flex;align-items:center;justify-content:space-between;gap:14px;font-size:12px;font-weight:600;line-height:1.55}
+    .fm-task-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);letter-spacing:.01em}
+    .fm-task-status{color:var(--muted);flex-shrink:0;font-variant-numeric:tabular-nums}
+    .fm-task-bar{margin-top:12px;height:7px;border-radius:99px;background:var(--surface-3);overflow:hidden}
+    .fm-task-fill{height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,var(--accent-strong),var(--accent));transition:width .18s ease}
+    .fm-task.is-indeterminate .fm-task-fill{width:35%;animation:fmTaskSlide 1.2s ease-in-out infinite}
+    .fm-task.is-done .fm-task-fill{width:100%;background:#22c55e}
+    .fm-task.is-error .fm-task-fill{width:100%;background:#fa4384}
+    .fm-task-meta{margin-top:9px;font-size:11px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere;font-family:var(--mono)}
+    @keyframes fmTaskSlide{0%{margin-left:-35%}100%{margin-left:100%}}
+
     @media (max-width:1280px){
       :root{--rail:76px}
       .tab{min-height:60px}
@@ -531,6 +560,8 @@
       .pathbar .input{flex-basis:100%}
       .pathbar .btn{flex:1}
       .pathbar .btn-icon{flex:0 0 42px}
+      .donate-btn{padding:0 10px}
+      .donate-btn span{display:none}
       .fm-wrap{min-height:300px;padding:8px}
       .fm-grid{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
       .fm-icon{font-size:32px}
@@ -642,6 +673,7 @@
 <p>Remote access dashboard</p>
 </div>
 <div class="topbar-right">
+<a class="donate-btn" href="https://trakteer.id/farel_alfarez" rel="noopener noreferrer" target="_blank" title="Support the developer"><i class="fa-solid fa-hand-holding-heart"></i><span>Donate</span></a>
 <div class="status-chip" role="status"><span class="dot" id="heroDot" style="color:#fa4384"></span><span id="heroStatus">disconnected</span></div>
 </div>
 </header>
@@ -652,7 +684,7 @@
 <div class="card-head">
 <div class="term-heading">
 <div class="card-title"><i class="fa-solid fa-terminal"></i> Terminal</div>
-<div class="term-state"><span class="dot" id="termDot"></span><span id="termStatus">Not connected</span></div>
+<div class="term-state"><span class="dot" id="termDot"></span><span id="termStatus">SSH not connected</span></div>
 </div>
 <div class="toolbar">
 <button aria-label="Connect terminal" class="btn btn-sm btn-primary" id="termConnectBtn" title="Connect" type="button"><i class="fa-solid fa-link"></i></button>
@@ -742,14 +774,17 @@
 </section>
 <section class="panel" id="panel-files">
 <div class="pathbar">
-<input aria-label="Path remote" autocapitalize="off" class="input" id="pathInput" placeholder="/path/remote" spellcheck="false" type="text" value="."/>
+<input aria-label="Path remote" autocapitalize="off" class="input" id="pathInput" placeholder="Remote directory" spellcheck="false" type="text" value="."/>
 <button class="btn btn-primary" id="goBtn" type="button"><i class="fa-solid fa-arrow-right"></i> Go</button>
 <button class="btn" id="upBtn" type="button"><i class="fa-solid fa-arrow-up"></i> Up</button>
 <button aria-label="Refresh" class="btn btn-icon" id="refreshFilesBtn" title="Refresh" type="button"><i class="fa-solid fa-arrows-rotate"></i></button>
 </div>
 <div class="toolbar">
 <button class="btn" id="mkdirBtn" type="button"><i class="fa-solid fa-folder-plus"></i> New Folder</button>
-<label class="btn"><i class="fa-solid fa-upload"></i> <span id="uploadLabel">Upload</span><input class="hidden" id="uploadInput" type="file"/></label>
+<label class="btn"><i class="fa-solid fa-upload"></i> <span id="uploadLabel">Upload</span><input class="hidden" id="uploadInput" multiple type="file"/></label>
+</div>
+<div class="fm-progress" aria-live="polite">
+<div class="fm-tasks hidden" id="fmTasks"></div>
 </div>
 <div class="fm-wrap">
 <div class="fm-grid" id="filesBody">
@@ -763,6 +798,8 @@
 <a class="btn btn-sm hidden" download="" href="#" id="fmDownloadBtn"><i class="fa-solid fa-download"></i> Download</a>
 <button class="btn btn-sm" id="fmMoveBtn" type="button"><i class="fa-solid fa-arrow-right-arrow-left"></i> Move</button>
 <button class="btn btn-sm" id="fmRenameBtn" type="button"><i class="fa-solid fa-pen"></i> Rename</button>
+<button class="btn btn-sm" id="fmCompressBtn" type="button"><i class="fa-solid fa-file-zipper"></i> Compress</button>
+<button class="btn btn-sm hidden" id="fmExtractBtn" type="button"><i class="fa-solid fa-box-open"></i> Extract</button>
 <button class="btn btn-sm btn-danger" id="fmDeleteBtn" type="button"><i class="fa-solid fa-trash"></i> Delete</button>
 </div>
 </div>
@@ -846,7 +883,7 @@
 <div class="set-body">
 <div class="set-field set-full">
 <label for="setHost">Host</label>
-<input autocapitalize="off" autocomplete="off" class="input" id="setHost" placeholder="ssh.instabox.sh" spellcheck="false"/>
+<input autocapitalize="off" autocomplete="off" class="input" id="setHost" placeholder="hostname or IP" spellcheck="false"/>
 </div>
 <div class="set-field">
 <label for="setPort">Port</label>
@@ -873,11 +910,11 @@
 </div>
 <div class="set-field set-full">
 <label for="setKeyPath">Private Key Path <small>optional</small></label>
-<input autocapitalize="off" autocomplete="off" class="input" id="setKeyPath" placeholder="/path/to/private_key" spellcheck="false"/>
+<input autocapitalize="off" autocomplete="off" class="input" id="setKeyPath" placeholder="Private key file location" spellcheck="false"/>
 </div>
 <label class="set-check set-full">
 <input id="setNoAuth" type="checkbox"/>
-<span><strong>No password / key (No Auth)</strong><small>Use this when the service accepts a token as the username.</small></span>
+<span><strong>No Auth</strong><small>Use this when the service accepts a token as the username.</small></span>
 </label>
 </div>
 </section>
@@ -991,7 +1028,10 @@
 <script>
   (async () => {
     try {
-      const response = await fetch("/private/web.js", { headers: { "X-VySSH-Web": "1" } });
+      const response = await fetch(`/private/web.js?v=${Date.now()}`, {
+        cache: "no-store",
+        headers: { "X-VySSH-Web": "1" }
+      });
       const contentType = response.headers.get("content-type") || "";
       if (!response.ok || !/javascript/i.test(contentType)) {
         window.location.replace("/404.html");
@@ -1006,4 +1046,5 @@
   })();
 </script>
 </body>
+
 </html>

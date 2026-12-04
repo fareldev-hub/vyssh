@@ -99,7 +99,8 @@ class TerminalSession {
       this.logger.error("[Terminal] Failed to open shell:", err.message);
       if (ws.readyState === 1) {
         try {
-          ws.send("\r\n[SSH ERROR] Connection failed\r\n");
+          const notConnected = /not connected/i.test(String(err.message || ""));
+          ws.send(notConnected ? "\r\n[SSH] SSH not connected.\r\n" : "\r\n[SSH ERROR] Connection failed\r\n");
           ws.close();
         } catch (_) {}
       }
