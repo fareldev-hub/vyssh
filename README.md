@@ -50,7 +50,7 @@ VySSH can be installed **two ways** — both result in the same global `vyssh` c
 
 | Method | Best for | Installs to | Config location |
 |---|---|---|---|
-| `npm install -g vyssh` | Fast, updates easily | `node_modules` | `~/.vyssh-data/config.json` |
+| `npm install -g vyssh-cli` | Fast, updates easily | `node_modules` | `~/.vyssh-data/config.json` |
 | `install.sh` (GitHub) | No npm needed, self-contained | `~/.vyssh` (project dir) | `~/.vyssh-data/config.json` |
 
 ### Requirements
@@ -63,10 +63,10 @@ VySSH can be installed **two ways** — both result in the same global `vyssh` c
 ### Method 1 — Install via npm
 
 ```bash
-npm install -g vyssh
+npm install -g vyssh-cli
 ```
 
-This registers the global `vyssh` command. Runtime data (config, logs, pid) is stored in `~/.vyssh-data`, so it is not lost when you run `npm update -g vyssh` or `npm uninstall -g vyssh` (the config survives updates; run `vyssh uninstall` to remove it).
+This registers the global `vyssh` command. Runtime data (config, logs, pid) is stored in `~/.vyssh-data`, so it is not lost when you run `npm update -g vyssh-cli` or `npm uninstall -g vyssh-cli` (the config survives updates; run `vyssh uninstall` to remove it).
 
 ### Method 2 — Install from GitHub (installer)
 
@@ -274,7 +274,7 @@ This single command will:
 1. Stop all running VySSH server processes.
 2. Delete the runtime data directory `~/.vyssh-data` (config.json, app.log, app.pid).
 3. If installed via the GitHub installer, also remove the `vyssh` CLI wrapper, clean the PATH entry from `~/.bashrc`/`~/.zshrc`, and delete the project directory.
-4. If installed via npm, tell you to finish with `npm uninstall -g vyssh`.
+4. If installed via npm, tell you to finish with `npm uninstall -g vyssh-cli`.
 
 ---
 
@@ -282,7 +282,7 @@ This single command will:
 
 ```bash
 vyssh uninstall          # stops server + removes ~/.vyssh-data
-npm uninstall -g vyssh  # removes the npm package itself
+npm uninstall -g vyssh-cli  # removes the npm package itself
 ```
 
 ### Uninstall (GitHub installer)
@@ -309,7 +309,7 @@ sudo rm -f /usr/local/bin/vyssh
 rm -f "$HOME/.local/bin/vyssh"
 
 # npm
-npm uninstall -g vyssh
+npm uninstall -g vyssh-cli
 ```
 
 #### 3. Remove the data directory (config, logs, pid)
