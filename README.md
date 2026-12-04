@@ -12,6 +12,15 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/vyssh">
+    <img src="https://img.shields.io/npm/v/vyssh?style=for-the-badge&logo=npm&logoColor=white" alt="npm version" />
+  </a>
+  <a href="https://www.npmjs.com/package/vyssh">
+    <img src="https://img.shields.io/npm/dw/vyssh?style=for-the-badge&color=brightgreen" alt="npm downloads this week" />
+  </a>
+  <a href="https://www.npmjs.com/package/vyssh">
+    <img src="https://img.shields.io/npm/dt/vyssh?style=for-the-badge&color=blueviolet" alt="npm total downloads" />
+  </a>
   <a href="https://github.com/fareldev-hub/vyssh">
     <img src="https://img.shields.io/badge/GitHub-Repository-black?style=for-the-badge&logo=github" alt="GitHub Repository" />
   </a>

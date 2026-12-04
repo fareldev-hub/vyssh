@@ -1036,6 +1036,7 @@ function buildInfoTables(state, cols) {
 
   const serverRows = [
     { label: "URL", value: state.url, paint: C.silver },
+    { label: "ALIAS", value: `localhost:${state.port}`, paint: C.silver },
     { label: "PID", value: String(state.pid || "-") },
     { label: "Uptime", value: state.uptime },
     { label: "Mode", value: "Background" }
@@ -1278,7 +1279,8 @@ function renderWaitingScreen() {
 
   lines.push(center(C.accent(spin) + " " + bold(C.text("waiting ssh")) + C.muted(dots), cols));
   lines.push("");
-  lines.push(center(C.muted("IP  ") + C.silver(localUrl), cols));
+  lines.push(center(C.muted("IP     ") + C.silver(localUrl), cols));
+  lines.push(center(C.muted("ALIAS  ") + C.silver(`localhost:${appPort()}`), cols));
 
   const frame = lines.map((line) => line + "\u001b[K").join("\n");
   process.stdout.write("\u001b[H" + frame + "\u001b[J");
