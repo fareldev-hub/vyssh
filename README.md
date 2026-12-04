@@ -98,28 +98,6 @@ vyssh
 http://localhost:3000
 ```
 
-### Installation Options (GitHub installer)
-
-You can customize the GitHub installer using environment variables.
-
-```bash
-INSTALL_DIR="$HOME/vyssh" PORT=8080 VYSSH_SKIP_START=1 \
-bash install.sh
-```
-
-| Variable | Description |
-|---|---|
-| `INSTALL_DIR` | Installation directory (default `~/.vyssh`) |
-| `BIN_DIR` | CLI command directory |
-| `PORT` | Dashboard port |
-| `BRANCH` | GitHub branch |
-| `REPO_URL` | Custom download URL |
-| `VYSSH_SKIP_START` | Install without starting |
-| `VYSSH_FORCE` | Reinstall without confirmation |
-| `VYSSH_DATA_DIR` | Runtime data dir (default `~/.vyssh-data`) |
-
-> **Note:** For the npm method, the equivalent of the data directory is controlled by the `VYSSH_DATA_DIR` environment variable (default `~/.vyssh-data`).
-
 ---
 
 ## CLI Commands
@@ -181,18 +159,18 @@ VySSH is a Node.js application that bridges your local machine with a remote SSH
 flowchart TB
     subgraph LOCAL["Local Machine"]
         direction TB
-        UI["🖥️ Web Dashboard<br/><i>public/index.html</i>"]
-        API["🔌 Express API<br/><i>REST · WebSocket · SSE</i>"]
-        SSH["🔐 SSH Manager<br/><i>ssh2 · auto-reconnect</i>"]
-        CFG["⚙️ config.json<br/><i>~/.vyssh-data</i>"]
+        UI["Web Dashboard<br/><i>public/index.html</i>"]
+        API["Express API<br/><i>REST · WebSocket · SSE</i>"]
+        SSH["SSH Manager<br/><i>ssh2 · auto-reconnect</i>"]
+        CFG["config.json<br/><i>~/.vyssh-data</i>"]
     end
 
     subgraph REMOTE["Remote Server"]
         direction TB
-        SSHP["🌐 SSH Daemon<br/><i>port 22 / custom</i>"]
-        FS["📁 Filesystem<br/><i>SFTP</i>"]
-        SHELL["💻 Shell<br/><i>exec / commands</i>"]
-        VNC["🖵 VNC Desktop"]
+        SSHP["SSH Daemon<br/><i>port 22 / custom</i>"]
+        FS["Filesystem<br/><i>SFTP</i>"]
+        SHELL["Shell<br/><i>exec / commands</i>"]
+        VNC["VNC Desktop"]
     end
 
     UI -->|"fetch · XHR · EventSource"| API
@@ -210,10 +188,10 @@ VySSH stores all credentials locally in `~/.vyssh-data/config.json` (file permis
 
 ```mermaid
 sequenceDiagram
-    participant B as 🖥️ Browser
-    participant E as 🔌 Express Local
-    participant S as 🔐 ssh2
-    participant R as 🌐 Remote SSH
+    participant B as Browser
+    participant E as Express Local
+    participant S as ssh2
+    participant R as Remote SSH
 
     B->>E: POST /api/settings host user pass
     E->>E: save to ~/.vyssh-data/config.json 0600

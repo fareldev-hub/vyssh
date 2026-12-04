@@ -231,14 +231,19 @@ let monitorStop = null;
 function enterScreen() {
   if (!process.stdout.isTTY || altActive) return;
   altActive = true;
-  process.stdout.write("\u001b[?1049h\u001b[?25l");
+  // Enter alt screen + hide cursor + enable mouse reporting so the user can
+  // scroll the (non-scrollable) fullscreen canvas with the wheel. We capture
+  // mouse events so terminal native scrollback doesn't fight us, and handle
+  // wheel-up/wheel-down ourselves to adjust scrollOffset.
+  process.stdout.write("\u001b[?1049h\u001b[?25l\u001b[?1000h\u001b[?1006h");
 }
 
 function leaveScreen() {
   if (!process.stdout.isTTY) return;
   if (altActive) {
     altActive = false;
-    process.stdout.write("\u001b[?1049l");
+    // Disable mouse reporting + leave alt screen + show cursor.
+    process.stdout.write("\u001b[?1006l\u001b[?1000l\u001b[?1049l");
   }
   process.stdout.write("\u001b[?25h");
 }
@@ -1036,7 +1041,7 @@ function buildInfoTables(state, cols) {
 
   const serverRows = [
     { label: "URL", value: state.url, paint: C.silver },
-    { label: "ALIAS", value: `localhost:${state.port}`, paint: C.silver },
+    { label: "OR", value: `localhost:${state.port}`, paint: C.silver },
     { label: "PID", value: String(state.pid || "-") },
     { label: "Uptime", value: state.uptime },
     { label: "Mode", value: "Background" }
@@ -1189,6 +1194,10 @@ const LAYOUT_PLANS = [
   { level: 0, tall: false, minCols: 0 }
 ];
 
+// Card list for scrolling in the monitor. On short terminals we no longer
+// truncate silently — instead the user scrolls with arrow keys / mouse.
+let scrollOffset = 0;
+
 function renderServerMonitor(state) {
   const cols = Math.max(termCols(), 40);
   const rows = Math.max(termRows(), 16);
@@ -1196,51 +1205,73 @@ function renderServerMonitor(state) {
 
   const perRow = cols >= 114 ? 3 : cols >= 72 ? 2 : 1;
   const cardW = Math.max(Math.floor((cols - 2 - (perRow - 1)) / perRow), 20);
-  const cardRowCount = Math.ceil(cards.length / perRow);
 
+  // Pick the largest layout plan that fits the header + at least one card
+  // row. Previously, on short terminals we truncated content; now we still
+  // render everything and let the user scroll.
   let plan = LAYOUT_PLANS[LAYOUT_PLANS.length - 1];
   let header = buildHeader(state, cols, plan.level, cards);
   for (const p of LAYOUT_PLANS) {
     if (cols < p.minCols) continue;
     const h = buildHeader(state, cols, p.level, cards);
     const cardH = p.tall ? 7 : 6;
-    if (h.length + cardRowCount * cardH + 1 + 7 <= rows) {
+    if (h.length + cardH + 1 + 7 <= rows) {
       plan = p;
       header = h;
       break;
     }
   }
 
-  const lines = header.slice();
   const cardH = plan.tall ? 7 : 6;
-  const availRows = rows - lines.length - 1;
-  const maxCardRows = Math.max(Math.floor(availRows / cardH), 1);
-  const rendered = cards.slice(0, maxCardRows * perRow).map((c) => cardLines(c, cardW, plan.tall));
+  const headerLines = header.slice();
+  const fullCards = cards.map((c) => cardLines(c, cardW, plan.tall));
 
-  for (let r = 0; r < rendered.length; r += perRow) {
-    const group = rendered.slice(r, r + perRow);
-    for (let i = 0; i < group[0].length; i++) {
-      lines.push(" " + group.map((g) => g[i]).join(" "));
+  // Compose the full un-truncated content (header + all cards + trailing
+  // detail/log region sized to the available space). We then window it with
+  // scrollOffset so nothing is clipped — the user scrolls to see it all.
+  const body = [];
+
+  // We always render all cards (not just the ones that fit).
+  for (let r = 0; r < fullCards.length; r += perRow) {
+    const group = fullCards.slice(r, r + perRow);
+    for (let i = 0; i < (group[0] ? group[0].length : 0); i++) {
+      body.push(" " + group.map((g) => g[i]).join(" "));
     }
   }
 
-  const remaining = rows - lines.length - 1;
-  if (remaining >= 7) {
+  // Trailing "LATEST CHECK" + "SERVER LOG" region.
+  const usedBeforeTrailing = headerLines.length + body.length + 1;
+  const trailingH = Math.max(rows - usedBeforeTrailing - scrollOffset, 7);
+  if (trailingH >= 7) {
     const regionW = cols - 2;
     if (cols >= 96) {
       const detailW = 46;
       const logW = regionW - detailW - 1;
-      const detailBox = titledBox("LATEST CHECK", buildDetail(state, remaining), detailW, remaining);
-      const logBox = titledBox("SERVER LOG", buildLogContent(state, logW, remaining), logW, remaining);
-      for (let i = 0; i < remaining; i++) lines.push(" " + detailBox[i] + " " + logBox[i]);
+      const detailBox = titledBox("LATEST CHECK", buildDetail(state, trailingH), detailW, trailingH);
+      const logBox = titledBox("SERVER LOG", buildLogContent(state, logW, trailingH), logW, trailingH);
+      for (let i = 0; i < trailingH; i++) body.push(" " + (detailBox[i] || "") + " " + (logBox[i] || ""));
     } else {
-      const logBox = titledBox("SERVER LOG", buildLogContent(state, regionW, remaining), regionW, remaining);
-      for (const l of logBox) lines.push(" " + l);
+      const logBox = titledBox("SERVER LOG", buildLogContent(state, regionW, trailingH), regionW, trailingH);
+      for (const l of logBox) body.push(" " + l);
     }
   }
 
-  while (lines.length < rows - 1) lines.push("");
+  const fullLines = [...headerLines, ...body];
 
+  // Scrolling window over the full content.
+  const viewportRows = Math.max(rows - 1, 1); // reserve last line for footer
+  const maxOffset = Math.max(fullLines.length - viewportRows, 0);
+  if (scrollOffset > maxOffset) scrollOffset = maxOffset;
+  if (scrollOffset < 0) scrollOffset = 0;
+
+  const windowed = fullLines.slice(scrollOffset, scrollOffset + viewportRows);
+
+  // Pad so the footer sits at the bottom and clearing works.
+  while (windowed.length < viewportRows) windowed.push("");
+
+  const scrollHint = maxOffset > 0
+    ? dim(`  ·  ↑↓/PgUp/PgDn/🖱 scroll (${scrollOffset}/${maxOffset})`)
+    : "";
   const footerParts = [
     C.accent("Ctrl+C") + dim(" Close monitor"),
     dim("Server keeps running"),
@@ -1249,12 +1280,14 @@ function renderServerMonitor(state) {
   let footer = "";
   for (const p of footerParts) {
     const next = footer ? footer + C.muted("  ·  ") + p : p;
-    if (visibleLen(next) > cols - 2) break;
+    if (visibleLen(next) + visibleLen(scrollHint) > cols - 2) break;
     footer = next;
   }
-  lines.push(" " + footer);
+  footer = footer + scrollHint;
 
-  const frame = lines
+  windowed.push(" " + footer);
+
+  const frame = windowed
     .slice(0, rows)
     .map((l) => l + "\u001b[K")
     .join("\n");
@@ -1279,8 +1312,13 @@ function renderWaitingScreen() {
 
   lines.push(center(C.accent(spin) + " " + bold(C.text("waiting ssh")) + C.muted(dots), cols));
   lines.push("");
-  lines.push(center(C.muted("IP     ") + C.silver(localUrl), cols));
-  lines.push(center(C.muted("ALIAS  ") + C.silver(`localhost:${appPort()}`), cols));
+  const ipLine = C.muted("IP   ".padEnd(6)) + C.silver(localUrl);
+  const aliasLine = C.muted("OR".padEnd(6)) + C.silver(`localhost:${appPort()}`);
+  const blockW = Math.max(visibleLen(ipLine), visibleLen(aliasLine));
+  const blockLeft = Math.max(Math.floor((cols - blockW) / 2), 0);
+
+  lines.push(" ".repeat(blockLeft) + ipLine);
+  lines.push(" ".repeat(blockLeft) + aliasLine);
 
   const frame = lines.map((line) => line + "\u001b[K").join("\n");
   process.stdout.write("\u001b[H" + frame + "\u001b[J");
@@ -1558,7 +1596,66 @@ function runMonitor(startTime) {
 
     const onKeypress = (str, key) => {
       if (!key || stopped) return;
-      if (key.ctrl && key.name === "c") closeMonitor();
+      if (key.ctrl && key.name === "c") return closeMonitor();
+
+      const seq = typeof str === "string" ? str : "";
+      const viewportRows = Math.max(termRows() - 1, 1);
+      const name = key.name;
+      let handled = true;
+
+      // SGR mouse mode (\u001b[?1006h) wheel events arrive as:
+      //   wheel up   = \u001b[<64;<col>;<row>M
+      //   wheel down = \u001b[<65;<col>;<row>M
+      const wheelMatch = seq.match(/\u001b\[<(64|65);\d+;\d+M/);
+      if (wheelMatch) {
+        if (wheelMatch[1] === "64") scrollOffset -= 3; // wheel up
+        else scrollOffset += 3; // wheel down
+        if (scrollOffset < 0) scrollOffset = 0;
+        if (isSshConfigured(state.ssh)) renderServerMonitor(state);
+        else renderWaitingScreen();
+        return;
+      }
+
+      // Ignore other mouse press/release sequences (don't type them).
+      if (seq.startsWith("\u001b[<") || seq.startsWith("\u001b[M")) return;
+
+      switch (name) {
+        case "up":
+          scrollOffset -= 1;
+          break;
+        case "down":
+          scrollOffset += 1;
+          break;
+        case "pageup":
+          scrollOffset -= viewportRows;
+          break;
+        case "pagedown":
+          scrollOffset += viewportRows;
+          break;
+        case "home":
+          scrollOffset = 0;
+          break;
+        case "end":
+          scrollOffset = Number.MAX_SAFE_INTEGER;
+          break;
+        case "space":
+          scrollOffset += viewportRows;
+          break;
+        default:
+          handled = false;
+      }
+      // Also support plain j/k and Ctrl+B/Ctrl+F as vim-style scrolling.
+      if (!handled) {
+        if (seq === "k") { scrollOffset -= 1; handled = true; }
+        else if (seq === "j") { scrollOffset += 1; handled = true; }
+        else if (key.ctrl && name === "b") { scrollOffset -= viewportRows; handled = true; }
+        else if (key.ctrl && name === "f") { scrollOffset += viewportRows; handled = true; }
+      }
+      if (handled) {
+        if (scrollOffset < 0) scrollOffset = 0;
+        if (isSshConfigured(state.ssh)) renderServerMonitor(state);
+        else renderWaitingScreen();
+      }
     };
 
     const cleanup = () => {
@@ -2104,8 +2201,15 @@ process.on("uncaughtException", (err) => {
   process.exit(1);
 });
 
-main().catch((err) => {
-  leaveScreen();
-  process.stderr.write(String(err && err.stack ? err.stack : err) + "\n");
-  process.exit(1);
-});
+module.exports = { renderServerMonitor, renderWaitingScreen };
+
+// Only auto-run when invoked as a CLI (not when `require`d in tests), so
+// `node src/cli.js ...` works and `require("./src/cli.js")` does not start
+// a server or enter raw mode.
+if (require.main === module) {
+  main().catch((err) => {
+    leaveScreen();
+    process.stderr.write(String(err && err.stack ? err.stack : err) + "\n");
+    process.exit(1);
+  });
+}

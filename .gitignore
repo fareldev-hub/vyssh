@@ -7,4 +7,3 @@ config.local.json
 app.pid
 data/
 .DS_Store
-NPM_README.md

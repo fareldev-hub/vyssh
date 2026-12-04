@@ -1268,6 +1268,15 @@ function parseSystemInfo(stdout) {
       disks.push({ source, size, used, avail, percent: Number.isFinite(percent) ? percent : 0, target: targetParts.join(" ") });
     }
   }
+
+  const hostname = get("hostname");
+  const rawIps = (sections.ips || []).join(" ").trim().split(/\s+/).filter(Boolean);
+  const ipv4Re = /^(\d{1,3}\.){3}\d{1,3}$/;
+  const ips = [...new Set(rawIps.filter((x) => ipv4Re.test(x)))];
+  const publicIpRaw = get("public_ip").trim().split(/\s+/)[0] || "";
+  const publicIp = /^[A-Za-z0-9.:[\]-]+$/.test(publicIpRaw) ? publicIpRaw : "";
+  const ip = publicIp || ips[0] || (ipv4Re.test(hostname) ? hostname : "") || ips[0] || "";
+
   const gpus = [];
   for (const l of (sections.gpu || [])) {
     if (!l.trim()) continue;
@@ -1285,6 +1294,8 @@ function parseSystemInfo(stdout) {
   }
   return {
     platform: { pretty: pretty || uname || "Unknown", uname: uname.trim() },
+    host: { name: hostname, ips, publicIp, ip },
+    ip,
     uptime: { text: uptimeLine.trim(), seconds: uptimeSeconds },
     cpu: { model: cpuModel.trim(), cores: cpuCores, usagePercent: cpuUsage },
     memory: mem,
@@ -1313,6 +1324,12 @@ app.get("/api/system", requireAuth, async (_req, res) => {
       "free -m 2>/dev/null | head -2",
       "echo '===DISK==='",
       "df -h -x tmpfs -x devtmpfs -x squashfs 2>/dev/null | tail -n +2",
+      "echo '===HOSTNAME==='",
+      "hostname 2>/dev/null",
+      "echo '===IPS==='",
+      "hostname -I 2>/dev/null || ip -4 addr show scope global 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 || true",
+      "echo '===PUBLIC_IP==='",
+      "curl -s -4 -m5 ifconfig.me 2>/dev/null || curl -s -4 -m5 api.ipify.org 2>/dev/null || curl -s -4 -m5 icanhazip.com 2>/dev/null || true",
       "echo '===GPU==='",
       "nvidia-smi --query-gpu=name,utilization.gpu,memory.total --format=csv,noheader 2>/dev/null",
       "lspci 2>/dev/null | grep -i 'vga\\|3d\\|display' | head -5"

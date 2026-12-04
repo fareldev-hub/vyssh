@@ -194,7 +194,8 @@
     function setStatusUi(data) {
       const status = data.status || 'disconnected';
       const color = STATUS_COLORS[status] || '#fa4384';
-      const hostText = `${data.sshUsername || '-'}@${data.sshHost || '-'}:${data.sshPort || '-'}`;
+      // Show OS type + IP only (no SSH username / host). The CLI monitor
+      // intentionally hides identity; the web System card shows OS + IP.
       pushSignal(status);
 
       $('heroStatus').textContent = status;
@@ -203,7 +204,6 @@
       sideDot.style.background = color;
       sideDot.style.boxShadow = `0 0 0 4px ${color}22`;
       sideDot.title = status;
-      $('sysHost').textContent = hostText;
 
       const labels = { connected: 'Connected', connecting: 'Connecting...', reconnecting: 'Reconnecting...' };
       $('settingsDot').style.color = color;
@@ -225,6 +225,9 @@
         const data = await requestJson('/api/system');
         if (!data.ok) throw new Error(data.message || 'Failed');
         $('sysPlatform').textContent = data.platform?.pretty || '-';
+        // Show only OS type + IP. No SSH username / host.
+        const sysIp = data.ip || data.host?.ip || data.host?.publicIp || (data.host?.ips || [])[0] || '-';
+        if ($('sysHost')) $('sysHost').textContent = sysIp;
         $('sysUptime').textContent = data.uptime?.text || (data.uptime?.seconds != null ? data.uptime.seconds + 's' : '-');
 
         const cpu = data.cpu || {};

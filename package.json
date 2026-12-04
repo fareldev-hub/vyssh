@@ -1,6 +1,6 @@
 {
   "name": "vyssh",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "VySSH - Express server to keep the SSH connection online",
   "author": "fareldev-hub",
   "license": "Apache-2.0",
@@ -12,7 +12,7 @@
     "src",
     "public",
     "private",
-    "NPM_README.md",
+    "README.md",
     "LICENSE"
   ],
   "repository": {

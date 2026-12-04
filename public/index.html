@@ -547,9 +547,45 @@
       .page-brand h1{font-size:19px}
       .main{padding:14px calc(var(--page-x) + var(--safe-r)) calc(var(--nav-h) + var(--safe-b) + 20px) calc(var(--page-x) + var(--safe-l))}
       .card{padding:14px}
+
       .terminal-card{padding:0}
-      .terminal-card .card-head{padding:10px 12px 10px 14px}
-      .terminal-body{height:clamp(260px,52vh,480px);height:clamp(260px,52dvh,480px);padding:8px 4px 8px 8px}
+      .terminal-card .card-head{flex-direction:column;align-items:stretch;padding:10px 12px}
+      .term-heading{width:100%;justify-content:space-between}
+      .terminal-card .card-head .toolbar{width:100%;justify-content:stretch}
+      .terminal-card .card-head .toolbar .btn{flex:1 1 0;min-width:0;width:auto;height:44px}
+
+      .terminal-body{height:clamp(240px,52vh,480px);height:clamp(240px,52dvh,480px);padding:8px 4px 8px 8px}
+
+      .fm-toolbar{width:100%}
+      .fm-toolbar .btn{flex:1 1 0;min-width:0;justify-content:center}
+
+      .fm-progress{margin-bottom:14px}
+      .fm-tasks{margin-top:10px;gap:10px}
+      .fm-task{padding:12px 14px 13px}
+      .fm-task + .fm-task{margin-top:10px}
+      .fm-task-head{gap:10px}
+      .fm-task-bar{margin-top:10px}
+      .fm-task-meta{margin-top:7px}
+
+      .fm-wrap{min-height:280px;padding:8px}
+      .fm-grid{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px}
+      .fm-icon{font-size:28px}
+      .fm-item{padding:11px 6px 10px}
+
+      .fm-actionbar{bottom:calc(var(--nav-h) + var(--safe-b) + 10px);flex-direction:column;align-items:stretch}
+      .fm-actionbar .actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+      .fm-actionbar .btn{min-height:42px;padding:0 8px;font-size:11px}
+
+      .ports-head{flex-direction:column;align-items:stretch;gap:10px}
+      .ports-summary{flex-direction:column;align-items:stretch;gap:8px}
+      .ports-search{width:100%;max-width:none}
+      .ports-search .input{height:44px;min-height:44px}
+      .ports-toolbar-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+      .ports-toolbar-actions .btn{flex:1;min-height:44px;justify-content:center}
+      .ports-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+      .port-card{padding:14px}
+      .port-num{font-size:23px}
+
       .desktop-controls{grid-template-columns:104px minmax(0,1fr);padding:11px}
       .desktop-actions{grid-column:1/-1}
       .desktop-actions .btn{flex:1;justify-content:center}
@@ -557,26 +593,18 @@
       .desktop-footer{align-items:flex-start;flex-direction:column;gap:6px}
       .chart{height:150px}
       .input,textarea.input,.pathbar .input{font-size:16px}
-      .pathbar .input{flex-basis:100%}
-      .pathbar .btn{flex:1}
-      .pathbar .btn-icon{flex:0 0 42px}
+      .pathbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+      .pathbar .input{grid-column:1/2;font-size:16px}
+      .pathbar .btn{grid-column:2;flex:0 0 auto;min-width:52px;min-height:44px}
+      .pathbar .btn-icon{grid-column:3;flex:0 0 42px;min-height:44px}
       .donate-btn{padding:0 10px}
       .donate-btn span{display:none}
-      .fm-wrap{min-height:300px;padding:8px}
-      .fm-grid{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
-      .fm-icon{font-size:32px}
-      .fm-actionbar{bottom:calc(var(--nav-h) + var(--safe-b) + 10px);flex-direction:column;align-items:stretch}
-      .fm-actionbar .actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
-      .fm-actionbar .btn{min-height:40px}
-      .ports-head{flex-direction:column;align-items:stretch}
-      .ports-summary{flex-direction:column;align-items:stretch;gap:8px}
-      .ports-search{max-width:none}
-      .ports-toolbar-actions .btn{flex:1}
-      .ports-grid{grid-template-columns:minmax(0,1fr);gap:10px}
-      .port-card{padding:14px}
-      .port-num{font-size:23px}
-      .logs-head{flex-direction:column;align-items:stretch}
-      .logs-actions .btn{flex:1}
+
+      .logs-head{flex-direction:column;align-items:stretch;gap:10px}
+      .logs-actions{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+      .logs-actions .btn{flex:1;min-height:44px;justify-content:center}
+      .logs-limit{display:inline-flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2)}
+      .logs-limit .input{width:auto;min-height:0;border:0;background:transparent;box-shadow:none;font-size:13px}
       .logs-chart-wrap{height:130px}
       .log-line{grid-template-columns:34px 52px minmax(0,1fr);gap:6px;padding:6px 10px;font-size:11px}
       .addport-methods{grid-template-columns:minmax(0,1fr)}
@@ -603,6 +631,14 @@
       .terminal-card .card-head .toolbar .btn{flex:0 0 40px}
       .btn-collapse span{display:none}
       .btn-collapse{min-width:40px;padding:0 12px}
+      .fm-actionbar .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .ports-toolbar-actions{grid-template-columns:minmax(0,1fr)}
+      .ports-toolbar-actions .btn{flex:0 0 auto}
+      .logs-actions{grid-template-columns:minmax(0,1fr)}
+      .logs-actions .btn{flex:0 0 auto}
+      .fm-tasks{margin-top:8px;gap:8px}
+      .fm-task{padding:11px 12px}
+      .fm-task + .fm-task{margin-top:8px}
     }
     @media (max-width:420px){
       .status-chip{padding:0 12px}
@@ -779,7 +815,7 @@
 <button class="btn" id="upBtn" type="button"><i class="fa-solid fa-arrow-up"></i> Up</button>
 <button aria-label="Refresh" class="btn btn-icon" id="refreshFilesBtn" title="Refresh" type="button"><i class="fa-solid fa-arrows-rotate"></i></button>
 </div>
-<div class="toolbar">
+<div class="toolbar fm-toolbar">
 <button class="btn" id="mkdirBtn" type="button"><i class="fa-solid fa-folder-plus"></i> New Folder</button>
 <label class="btn"><i class="fa-solid fa-upload"></i> <span id="uploadLabel">Upload</span><input class="hidden" id="uploadInput" multiple type="file"/></label>
 </div>
