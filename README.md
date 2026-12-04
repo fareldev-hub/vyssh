@@ -1,32 +1,20 @@
-# VySSH
+<p align="center">
+   <img src="public/banner.png" style="border-radius:10px;" alt="VySSH" />
+</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/VySSH-SSH%20Dashboard-6366f1?style=for-the-badge" alt="VySSH" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js 22+" />
-  <img src="https://img.shields.io/badge/License-Apache%202.0-blue?style=for-the-badge" alt="Apache 2.0 License" />
+  <img src="https://img.shields.io/badge/License-Apache%202.0-blue?style=for-the-badge" alt="Apache 2.0 License" /><a href="https://github.com/fareldev-hub/vyssh">
+    <img src="https://img.shields.io/badge/GitHub-Repository-black?style=for-the-badge&logo=github" alt="GitHub Repository" />
+  </a><a href="https://github.com/fareldev-hub/vyssh/releases">
+    <img src="https://img.shields.io/badge/Download-Latest%20Release-success?style=for-the-badge&logo=github" alt="Latest Release" />
+  </a>
 </p>
 
 <p align="center">
   A simple and powerful SSH dashboard built with Node.js.<br />
   Manage remote servers through a web dashboard and CLI.
-</p>
-
-<p align="center">
-  <a href="https://www.npmjs.com/package/vyssh">
-    <img src="https://img.shields.io/npm/v/vyssh?style=for-the-badge&logo=npm&logoColor=white" alt="npm version" />
-  </a>
-  <a href="https://www.npmjs.com/package/vyssh">
-    <img src="https://img.shields.io/npm/dw/vyssh?style=for-the-badge&color=brightgreen" alt="npm downloads this week" />
-  </a>
-  <a href="https://www.npmjs.com/package/vyssh">
-    <img src="https://img.shields.io/npm/dt/vyssh?style=for-the-badge&color=blueviolet" alt="npm total downloads" />
-  </a>
-  <a href="https://github.com/fareldev-hub/vyssh">
-    <img src="https://img.shields.io/badge/GitHub-Repository-black?style=for-the-badge&logo=github" alt="GitHub Repository" />
-  </a>
-  <a href="https://github.com/fareldev-hub/vyssh/releases">
-    <img src="https://img.shields.io/badge/Download-Latest%20Release-success?style=for-the-badge&logo=github" alt="Latest Release" />
-  </a>
 </p>
 
 ---
@@ -50,7 +38,7 @@ VySSH can be installed **two ways** — both result in the same global `vyssh` c
 
 | Method | Best for | Installs to | Config location |
 |---|---|---|---|
-| `npm install -g vyssh-cli` | Fast, updates easily | `node_modules` | `~/.vyssh-data/config.json` |
+| `npm install -g vyssh` | Fast, updates easily | `node_modules` | `~/.vyssh-data/config.json` |
 | `install.sh` (GitHub) | No npm needed, self-contained | `~/.vyssh` (project dir) | `~/.vyssh-data/config.json` |
 
 ### Requirements
@@ -63,10 +51,10 @@ VySSH can be installed **two ways** — both result in the same global `vyssh` c
 ### Method 1 — Install via npm
 
 ```bash
-npm install -g vyssh-cli
+npm install -g vyssh
 ```
 
-This registers the global `vyssh` command. Runtime data (config, logs, pid) is stored in `~/.vyssh-data`, so it is not lost when you run `npm update -g vyssh-cli` or `npm uninstall -g vyssh-cli` (the config survives updates; run `vyssh uninstall` to remove it).
+This registers the global `vyssh` command. Runtime data (config, logs, pid) is stored in `~/.vyssh-data`, so it is not lost when you run `npm update -g vyssh` or `npm uninstall -g vyssh` (the config survives updates; run `vyssh uninstall` to remove it).
 
 ### Method 2 — Install from GitHub (installer)
 
@@ -274,7 +262,7 @@ This single command will:
 1. Stop all running VySSH server processes.
 2. Delete the runtime data directory `~/.vyssh-data` (config.json, app.log, app.pid).
 3. If installed via the GitHub installer, also remove the `vyssh` CLI wrapper, clean the PATH entry from `~/.bashrc`/`~/.zshrc`, and delete the project directory.
-4. If installed via npm, tell you to finish with `npm uninstall -g vyssh-cli`.
+4. If installed via npm, tell you to finish with `npm uninstall -g vyssh`.
 
 ---
 
@@ -282,7 +270,7 @@ This single command will:
 
 ```bash
 vyssh uninstall          # stops server + removes ~/.vyssh-data
-npm uninstall -g vyssh-cli  # removes the npm package itself
+npm uninstall -g vyssh  # removes the npm package itself
 ```
 
 ### Uninstall (GitHub installer)
@@ -309,7 +297,7 @@ sudo rm -f /usr/local/bin/vyssh
 rm -f "$HOME/.local/bin/vyssh"
 
 # npm
-npm uninstall -g vyssh-cli
+npm uninstall -g vyssh
 ```
 
 #### 3. Remove the data directory (config, logs, pid)

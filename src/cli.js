@@ -32,12 +32,12 @@ const fg = (r, g, b) => (s) => (useColor ? `\u001b[38;2;${r};${g};${b}m${s}\u001
 const bg = (r, g, b) => (s) => (useColor ? `\u001b[48;2;${r};${g};${b}m${s}\u001b[49m` : String(s));
 
 const C = {
-  accent: fg(229, 229, 229),
+  accent: fg(235, 235, 235),
   silver: fg(192, 192, 192),
   light: fg(255, 255, 255),
   ok: fg(229, 229, 229),
-  yellow: fg(250, 204, 21),
-  red: fg(248, 113, 113),
+  yellow: fg(192, 192, 192),
+  red: fg(203, 203, 203),
   gray: fg(150, 150, 150),
   text: fg(240, 240, 240),
   dark: fg(18, 18, 18),
@@ -48,18 +48,18 @@ const C = {
 
 const PILL_BG = {
   ok: bg(229, 229, 229),
-  warn: bg(250, 204, 21),
-  bad: bg(248, 113, 113),
+  warn: bg(192, 192, 192),
+  bad: bg(255, 255, 255),
   idle: bg(74, 74, 74)
 };
 
 const LEVEL_KINDS = ["ok", "warn", "bad"];
 const LEVEL_COLORS = [C.ok, C.yellow, C.red];
 
-const GRADIENT_START = [192, 192, 192];    // silver
-const GRADIENT_END = [128, 128, 128];     // dark gray
-const LOGO_TOP = [192, 192, 192];         // silver
-const LOGO_BOTTOM = [128, 128, 128];      // dark gray
+const GRADIENT_START = [192, 192, 192];    
+const GRADIENT_END = [128, 128, 128];     
+const LOGO_TOP = [192, 192, 192];         
+const LOGO_BOTTOM = [128, 128, 128];      
 
 const LOGO_W = 22;
 const LOGO_H = 28;
@@ -231,10 +231,10 @@ let monitorStop = null;
 function enterScreen() {
   if (!process.stdout.isTTY || altActive) return;
   altActive = true;
-  // Enter alt screen + hide cursor + enable mouse reporting so the user can
-  // scroll the (non-scrollable) fullscreen canvas with the wheel. We capture
-  // mouse events so terminal native scrollback doesn't fight us, and handle
-  // wheel-up/wheel-down ourselves to adjust scrollOffset.
+  
+  
+  
+  
   process.stdout.write("\u001b[?1049h\u001b[?25l\u001b[?1000h\u001b[?1006h");
 }
 
@@ -242,7 +242,7 @@ function leaveScreen() {
   if (!process.stdout.isTTY) return;
   if (altActive) {
     altActive = false;
-    // Disable mouse reporting + leave alt screen + show cursor.
+    
     process.stdout.write("\u001b[?1006l\u001b[?1000l\u001b[?1049l");
   }
   process.stdout.write("\u001b[?25h");
@@ -338,7 +338,7 @@ function windowsHostIpv4() {
     }).trim();
     if (mode === "mirrored") return windowsHostIpCache;
   } catch (_) {
-    /* ignore */
+    
   }
 
   const ipconfigExecutables = [
@@ -354,7 +354,7 @@ function windowsHostIpv4() {
         return windowsHostIpCache;
       }
     } catch (_) {
-      /* try the next command */
+      
     }
   }
 
@@ -382,7 +382,7 @@ function windowsHostIpv4() {
         break;
       }
     } catch (_) {
-      /* try the next executable */
+      
     }
   }
 
@@ -541,7 +541,7 @@ function truncate(text, max) {
   return s.length > max ? s.slice(0, Math.max(max - 1, 0)) + "…" : s;
 }
 
-// Cut at a word boundary when possible so text is not split mid-word.
+
 function truncateWords(text, max) {
   const s = String(text || "");
   if (s.length <= max) return s;
@@ -621,13 +621,6 @@ function padded(text, width) {
 function center(text, cols) {
   const pad = Math.max(Math.floor((cols - visibleLen(text)) / 2), 0);
   return " ".repeat(pad) + text;
-}
-
-function shouldHideLog(line) {
-  const plain = stripAnsi(line).toLowerCase();
-  if (!plain.trim()) return true;
-  if (plain.includes("reconnect") || plain.includes("retrying")) return true;
-  return false;
 }
 
 function formatBytes(bytes) {
@@ -817,12 +810,6 @@ function formatAgo(ms) {
   return plural(Math.floor(min / 60), "hour");
 }
 
-function formatStamp(ts) {
-  const d = new Date(ts);
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-}
-
 function averageMs(list) {
   const vals = list
     .slice(-30)
@@ -833,9 +820,16 @@ function averageMs(list) {
 }
 
 function pill(label, kind) {
-  const text = ` ● ${label} `;
+  const text = ` ${pillIcon(kind)} ${label} `;
   if (kind === "idle") return PILL_BG.idle(C.text(bold(text)));
   return PILL_BG[kind](C.dark(bold(text)));
+}
+
+function pillIcon(kind) {
+  if (kind === "ok") return "✓";
+  if (kind === "warn") return "!";
+  if (kind === "bad") return "✗";
+  return "○";
 }
 
 const TICK = "▌";
@@ -896,7 +890,7 @@ function buildCards(state) {
     },
     {
       name: "SSH Connection",
-      // SSH host/user details are not shown; only a safe status is displayed.
+      
       target: ssh.host ? "Encrypted tunnel" : "-",
       metric: sshAvg === null ? "-" : `~${sshAvg}ms`,
       status: sshStatus,
@@ -986,20 +980,6 @@ function cardLines(card, w, tall) {
   return out;
 }
 
-function titledBox(title, contentLines, width, height) {
-  const innerW = Math.max(width - 2, 1);
-  const out = [];
-  const titleText = " " + truncate(title, Math.max(innerW - 4, 4)) + " ";
-  const fill = Math.max(innerW - 1 - visibleLen(titleText), 0);
-  out.push(C.border("╭─") + bold(C.accent(titleText)) + C.border("─".repeat(fill) + "╮"));
-  const bodyH = Math.max(height - 2, 0);
-  for (let i = 0; i < bodyH; i++) {
-    out.push(C.border("│") + padded(" " + (contentLines[i] || ""), innerW) + C.border("│"));
-  }
-  out.push(C.border("╰" + "─".repeat(innerW) + "╯"));
-  return out;
-}
-
 function kvTable(title, rows, width) {
   const innerW = Math.max(width - 2, 16);
   const titleText = " " + title + " ";
@@ -1031,7 +1011,7 @@ function kvTable(title, rows, width) {
 function buildInfoTables(state, cols) {
   const sys = state.system;
   const ssh = state.ssh || {};
-  // Identity details (hostname, user, host address, port) are not displayed.
+  
   const sshHist = (state.hist && state.hist.ssh) || [];
   let sshStatusText;
   if (!ssh.host) sshStatusText = "Not configured";
@@ -1060,77 +1040,14 @@ function buildInfoTables(state, cols) {
     const widthB = cols - 3 - widthA;
     const a = kvTable("Server", serverRows, widthA);
     const b = kvTable("SSH", sshRows, widthB);
-    for (let i = 0; i < a.length; i++) lines.push(" " + a[i] + " " + b[i]);
+    const rows = Math.max(a.length, b.length);
+    for (let i = 0; i < rows; i++) lines.push(" " + (a[i] || "") + " " + (b[i] || ""));
   } else {
     const width = cols - 2;
     for (const l of kvTable("Server", serverRows, width)) lines.push(" " + l);
     for (const l of kvTable("SSH", sshRows, width)) lines.push(" " + l);
   }
   return lines;
-}
-
-function buildDetail(state, height) {
-  const sys = state.system;
-  const hist = state.hist;
-  const tall = height - 2 >= 11;
-  const last = state.lastCheck;
-  const stamp = last ? formatStamp(last.t) : "-";
-  const rt = last && last.ms !== null ? `${last.ms}ms` : "-";
-  const out = [];
-
-  if (tall) {
-    out.push(bold(C.muted("TIMESTAMP")));
-    out.push(C.text(stamp));
-    out.push(bold(C.muted("RESPONSE TIME")));
-    out.push(C.text(rt));
-  } else {
-    out.push(C.muted("TIMESTAMP  ") + C.text(stamp));
-    out.push(C.muted("RESPONSE   ") + C.text(rt));
-  }
-  out.push(bold(C.muted("CONDITIONS")));
-
-  const sshLast = hist.ssh[hist.ssh.length - 1];
-  const cpuOk = sys && sys.cpuPct !== undefined;
-  const loadOk = sys && sys.loadPct !== undefined;
-  const conds = [
-    { text: "Server responds on /health", ok: state.everChecked ? state.healthOk : null, extra: "" },
-    { text: "SSH connected", ok: sshLast ? (sshLast.level === 0 ? true : sshLast.level === 2 ? false : null) : null, extra: "" },
-    { text: "CPU below 85%", ok: cpuOk ? sys.cpuPct < 85 : null, extra: cpuOk ? `${sys.cpuPct}%` : "" },
-    { text: "Memory below 90%", ok: sys && sys.mem ? sys.mem.pct < 90 : null, extra: sys && sys.mem ? `${sys.mem.pct}%` : "" },
-    { text: "Disk below 90%", ok: sys && sys.disk ? sys.disk.pct < 90 : null, extra: sys && sys.disk ? `${sys.disk.pct}%` : "" },
-    { text: "Load below 100%", ok: loadOk ? sys.loadPct < 100 : null, extra: loadOk ? `${sys.loadPct}%` : "" }
-  ];
-
-  for (const c of conds) {
-    const mark = c.ok === null ? C.muted("○") : c.ok ? C.ok("✓") : C.red("✗");
-    out.push(mark + " " + C.text(c.text) + (c.extra ? dim("  " + c.extra) : ""));
-  }
-  return out;
-}
-
-function buildLogContent(state, width, height) {
-  const innerW = Math.max(width - 3, 10);
-  const colLevelW = 5;
-  // Keep 1 space on the right so messages do not touch the frame line.
-  const msgW = Math.max(innerW - colLevelW - 4, 4);
-  const content = [];
-  content.push(
-    bold(C.muted("LEVEL".padEnd(colLevelW))) + " " + C.border("│") + " " + bold(C.muted(truncate("MESSAGE", msgW)))
-  );
-  content.push(C.border("─".repeat(colLevelW + 1) + "┼" + "─".repeat(Math.max(innerW - colLevelW - 3, 1))));
-
-  const logRows = Math.max(height - 4, 1);
-  const recent = state.logs.slice(-logRows);
-  for (let i = 0; i < logRows; i++) {
-    const entry = recent[i];
-    if (!entry) {
-      content.push(i === 0 && recent.length === 0 ? dim("Waiting for logs…") : "");
-      continue;
-    }
-    const level = entry.err ? C.red("ERROR".padEnd(colLevelW)) : C.accent("INFO".padEnd(colLevelW));
-    content.push(level + " " + C.border("│") + " " + C.text(truncate(entry.text, msgW)));
-  }
-  return content;
 }
 
 function overallStatus(cards) {
@@ -1142,6 +1059,7 @@ function overallStatus(cards) {
   const label = active.length ? `${okCount}/${active.length} Healthy` : "Waiting";
   return { kind, label };
 }
+
 
 function buildHeader(state, cols, level, cards) {
   const lines = [];
@@ -1155,7 +1073,7 @@ function buildHeader(state, cols, level, cards) {
     lines.push("");
     lines.push(
       center(
-        bold(C.accent("Vyssh")) + C.text(" · SSH Dashboard & Management Console ") + C.muted(`v${pkg.version}`),
+        bold(C.accent("VYSSH")) + C.muted("  ·  ") + C.text("SSH Dashboard & Management Console ") + C.muted(`v${pkg.version}`),
         cols
       )
     );
@@ -1170,16 +1088,17 @@ function buildHeader(state, cols, level, cards) {
   }
 
   let headLeft =
-    " " + bold(gradient("VYSSH", GRADIENT_START, GRADIENT_END)) + dim("  Monitor") + (level === 0 ? C.muted(` v${pkg.version}`) : "");
+    " " + C.accent("▍") + " " + bold(gradient("VYSSH", GRADIENT_START, GRADIENT_END)) + C.muted("  Monitor") + (level === 0 ? C.muted(` v${pkg.version}`) : "");
   let headRight = pill(overall.label, overall.kind) + " " + C.muted(formatClock()) + " ";
-  // Narrow terminal: drop elements one by one so the line never exceeds the screen width.
+
   if (visibleLen(headLeft) + visibleLen(headRight) + 1 > cols) {
-    headLeft = " " + bold(gradient("VYSSH", GRADIENT_START, GRADIENT_END));
+    headLeft = " " + C.accent("▍") + " " + bold(gradient("VYSSH", GRADIENT_START, GRADIENT_END));
   }
   if (visibleLen(headLeft) + visibleLen(headRight) + 1 > cols) {
     headRight = pill(overall.label, overall.kind) + " ";
   }
   lines.push(headLeft + " ".repeat(Math.max(cols - visibleLen(headLeft) - visibleLen(headRight), 1)) + headRight);
+  lines.push(C.border("─".repeat(Math.max(cols, 1))));
 
   for (const l of buildInfoTables(state, cols)) lines.push(l);
 
@@ -1194,8 +1113,8 @@ const LAYOUT_PLANS = [
   { level: 0, tall: false, minCols: 0 }
 ];
 
-// Card list for scrolling in the monitor. On short terminals we no longer
-// truncate silently — instead the user scrolls with arrow keys / mouse.
+
+
 let scrollOffset = 0;
 
 function renderServerMonitor(state) {
@@ -1206,9 +1125,9 @@ function renderServerMonitor(state) {
   const perRow = cols >= 114 ? 3 : cols >= 72 ? 2 : 1;
   const cardW = Math.max(Math.floor((cols - 2 - (perRow - 1)) / perRow), 20);
 
-  // Pick the largest layout plan that fits the header + at least one card
-  // row. Previously, on short terminals we truncated content; now we still
-  // render everything and let the user scroll.
+  
+  
+  
   let plan = LAYOUT_PLANS[LAYOUT_PLANS.length - 1];
   let header = buildHeader(state, cols, plan.level, cards);
   for (const p of LAYOUT_PLANS) {
@@ -1226,12 +1145,12 @@ function renderServerMonitor(state) {
   const headerLines = header.slice();
   const fullCards = cards.map((c) => cardLines(c, cardW, plan.tall));
 
-  // Compose the full un-truncated content (header + all cards + trailing
-  // detail/log region sized to the available space). We then window it with
-  // scrollOffset so nothing is clipped — the user scrolls to see it all.
+  
+  
+  
   const body = [];
 
-  // We always render all cards (not just the ones that fit).
+  
   for (let r = 0; r < fullCards.length; r += perRow) {
     const group = fullCards.slice(r, r + perRow);
     for (let i = 0; i < (group[0] ? group[0].length : 0); i++) {
@@ -1239,34 +1158,17 @@ function renderServerMonitor(state) {
     }
   }
 
-  // Trailing "LATEST CHECK" + "SERVER LOG" region.
-  const usedBeforeTrailing = headerLines.length + body.length + 1;
-  const trailingH = Math.max(rows - usedBeforeTrailing - scrollOffset, 7);
-  if (trailingH >= 7) {
-    const regionW = cols - 2;
-    if (cols >= 96) {
-      const detailW = 46;
-      const logW = regionW - detailW - 1;
-      const detailBox = titledBox("LATEST CHECK", buildDetail(state, trailingH), detailW, trailingH);
-      const logBox = titledBox("SERVER LOG", buildLogContent(state, logW, trailingH), logW, trailingH);
-      for (let i = 0; i < trailingH; i++) body.push(" " + (detailBox[i] || "") + " " + (logBox[i] || ""));
-    } else {
-      const logBox = titledBox("SERVER LOG", buildLogContent(state, regionW, trailingH), regionW, trailingH);
-      for (const l of logBox) body.push(" " + l);
-    }
-  }
-
   const fullLines = [...headerLines, ...body];
 
-  // Scrolling window over the full content.
-  const viewportRows = Math.max(rows - 1, 1); // reserve last line for footer
+  
+  const viewportRows = Math.max(rows - 1, 1); 
   const maxOffset = Math.max(fullLines.length - viewportRows, 0);
   if (scrollOffset > maxOffset) scrollOffset = maxOffset;
   if (scrollOffset < 0) scrollOffset = 0;
 
   const windowed = fullLines.slice(scrollOffset, scrollOffset + viewportRows);
 
-  // Pad so the footer sits at the bottom and clearing works.
+  
   while (windowed.length < viewportRows) windowed.push("");
 
   const scrollHint = maxOffset > 0
@@ -1456,8 +1358,8 @@ async function terminate(pid) {
   }
 }
 
-// Collect all background server processes: PID in app.pid + any other process
-// still running src/server.js (e.g. from a previous start -b).
+
+
 function isThisProjectProcess(pid) {
   try {
     if (process.platform !== "win32") {
@@ -1496,9 +1398,9 @@ function findServerPids() {
         const comm = m[2];
         const args = m[3];
         if (pid === process.pid) continue;
-        // Must be an actual node process (not a shell that merely mentions the file name).
+        
         if (!/^(?:\S*\/)?node(?:js)?(?:\s|$)/i.test(args)) continue;
-        // Skip `node -e "..."` that happens to mention src/server.js.
+        
         if (/(?:^|\s)(?:-e|--eval)(?:\s|$)/.test(args)) continue;
         if (!/(?:^|\s)[^\s]*src[\\/]server\.js(?:\s|$)/.test(args)) continue;
         if (!isThisProjectProcess(pid)) continue;
@@ -1573,7 +1475,6 @@ function runMonitor(startTime) {
       sshEver: false,
       sshFails: 0,
       hist: createHistory(),
-      logs: [],
       system: null,
       anim: {},
       ssh
@@ -1582,7 +1483,6 @@ function runMonitor(startTime) {
     let healthTimer = null;
     let renderTimer = null;
     let statsTimer = null;
-    let logTimer = null;
     let configTimer = null;
     let stopped = false;
 
@@ -1603,20 +1503,20 @@ function runMonitor(startTime) {
       const name = key.name;
       let handled = true;
 
-      // SGR mouse mode (\u001b[?1006h) wheel events arrive as:
-      //   wheel up   = \u001b[<64;<col>;<row>M
-      //   wheel down = \u001b[<65;<col>;<row>M
+      
+      
+      
       const wheelMatch = seq.match(/\u001b\[<(64|65);\d+;\d+M/);
       if (wheelMatch) {
-        if (wheelMatch[1] === "64") scrollOffset -= 3; // wheel up
-        else scrollOffset += 3; // wheel down
+        if (wheelMatch[1] === "64") scrollOffset -= 3; 
+        else scrollOffset += 3; 
         if (scrollOffset < 0) scrollOffset = 0;
         if (isSshConfigured(state.ssh)) renderServerMonitor(state);
         else renderWaitingScreen();
         return;
       }
 
-      // Ignore other mouse press/release sequences (don't type them).
+      
       if (seq.startsWith("\u001b[<") || seq.startsWith("\u001b[M")) return;
 
       switch (name) {
@@ -1644,7 +1544,7 @@ function runMonitor(startTime) {
         default:
           handled = false;
       }
-      // Also support plain j/k and Ctrl+B/Ctrl+F as vim-style scrolling.
+      
       if (!handled) {
         if (seq === "k") { scrollOffset -= 1; handled = true; }
         else if (seq === "j") { scrollOffset += 1; handled = true; }
@@ -1664,7 +1564,6 @@ function runMonitor(startTime) {
       if (healthTimer) clearInterval(healthTimer);
       if (renderTimer) clearInterval(renderTimer);
       if (statsTimer) clearInterval(statsTimer);
-      if (logTimer) clearInterval(logTimer);
       if (configTimer) clearInterval(configTimer);
       process.stdout.removeListener("resize", doRender);
       if (process.stdin.isTTY) {
@@ -1755,17 +1654,6 @@ function runMonitor(startTime) {
       state.lastCheck = { t: Date.now(), ms: ok ? ms : null };
     };
 
-    const refreshLogs = () => {
-      if (stopped) return;
-      state.logs = logTail(200)
-        .split("\n")
-        .filter((l) => !shouldHideLog(l))
-        .map((l) => {
-          const clean = stripAnsi(l).replace(/\t/g, " ").trim();
-          return { err: /error|fail|fatal|exception/i.test(clean), text: clean };
-        });
-    };
-
     enterScreen();
     readline.emitKeypressEvents(process.stdin);
     setRawMode(true);
@@ -1773,7 +1661,6 @@ function runMonitor(startTime) {
     process.stdin.on("keypress", onKeypress);
     process.stdout.on("resize", doRender);
 
-    refreshLogs();
     doRender();
     renderTimer = setInterval(doRender, RENDER_INTERVAL_MS);
 
@@ -1784,8 +1671,6 @@ function runMonitor(startTime) {
     statsTimer = setInterval(refreshStats, 5000);
 
     configTimer = setInterval(watchSshConfig, 1000);
-
-    logTimer = setInterval(refreshLogs, 1000);
   });
 }
 
@@ -1923,7 +1808,7 @@ async function actionUninstall() {
     { label: "PID file", value: "Removed" }
   ];
 
-  // Remove the persistent data directory (~/.vyssh-data: config.json, app.log, app.pid).
+  
   let dataRemoved = false;
   try {
     if (fs.existsSync(dataDir)) {
@@ -1940,11 +1825,11 @@ async function actionUninstall() {
     items.push({ label: "Data dir", value: dataDir, painter: C.accent });
   }
 
-  // For a GitHub (install.sh) install, also remove the installation directory
-  // and the CLI wrapper it registered. For an npm install, the package is
-  // removed with `npm uninstall -g vyssh` instead. A global npm install
-  // places the package under a `node_modules` directory, which a standalone
-  // project checkout / GitHub install never does.
+  
+  
+  
+  
+  
   const npmInstall = path.basename(path.dirname(ROOT)) === "node_modules";
 
   if (!npmInstall) {
@@ -1954,7 +1839,7 @@ async function actionUninstall() {
       try {
         if (fs.existsSync(binPath)) {
           const content = fs.readFileSync(binPath, "utf8");
-          // Only remove wrappers that actually point at this installation.
+          
           if (content.includes(ROOT)) {
             fs.unlinkSync(binPath);
             removedPaths.push(binPath);
@@ -1989,7 +1874,7 @@ async function actionUninstall() {
     }
 
     let dirRemoved = false;
-    // Never delete a git working tree (e.g. a developer's checkout).
+    
     if (fs.existsSync(path.join(ROOT, ".git"))) {
       items.push({
         label: "Install dir",
@@ -2203,9 +2088,9 @@ process.on("uncaughtException", (err) => {
 
 module.exports = { renderServerMonitor, renderWaitingScreen };
 
-// Only auto-run when invoked as a CLI (not when `require`d in tests), so
-// `node src/cli.js ...` works and `require("./src/cli.js")` does not start
-// a server or enter raw mode.
+
+
+
 if (require.main === module) {
   main().catch((err) => {
     leaveScreen();

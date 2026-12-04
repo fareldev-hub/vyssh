@@ -9,9 +9,9 @@ REPO_URL="${REPO_URL:-https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/refs
 
 APP_NAME="vyssh"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.${APP_NAME}}"
-# Persistent runtime data (config.json, app.log, app.pid). Kept separate from
-# the project source so it survives updates/uninstalls. Shared by the npm and
-# GitHub installs and independent of the package location.
+
+
+
 DATA_DIR="${VYSSH_DATA_DIR:-$HOME/.${APP_NAME}-data}"
 BIN_DIR="${BIN_DIR:-}"
 MIN_NODE_MAJOR=22
@@ -131,8 +131,8 @@ download_project() {
   local backup_config=""
 
   if [ -d "$INSTALL_DIR" ]; then
-    # Legacy in-project config is migrated into the data dir by the CLI on
-    # next run; no in-project backup is needed anymore.
+    
+    
     if [ "$FORCE" = "1" ]; then
       warn "The installation directory will be replaced."
     elif [ -t 0 ]; then
@@ -193,12 +193,12 @@ config_port() {
 setup_config() {
   step "Setting up SSH configuration..."
 
-  # Config lives in the persistent data dir (~/.vyssh-data), shared by the
-  # npm and GitHub installs, so it survives package updates.
+  
+  
   mkdir -p "$DATA_DIR"
   local config_file="$DATA_DIR/config.json"
 
-  # Migrate an older in-project config.json to the data dir if present.
+  
   if [ ! -f "$config_file" ] && [ -f "$INSTALL_DIR/config.json" ]; then
     mv "$INSTALL_DIR/config.json" "$config_file"
     log "Migrated existing config.json to $config_file"

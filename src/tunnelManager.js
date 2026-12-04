@@ -10,7 +10,7 @@ class TunnelManager {
   constructor(sshManager, logger = console) {
     this.sshManager = sshManager;
     this.logger = logger;
-    this.toolsCache = null; // { at, ngrok, ngrokTokenFile }
+    this.toolsCache = null; 
   }
 
   exec(cmd, timeout = 20000) {
@@ -165,7 +165,7 @@ class TunnelManager {
       }
       return alive;
     } catch (_) {
-      return new Set(); // check failed → assume dead (show direct fallback)
+      return new Set(); 
     }
   }
 

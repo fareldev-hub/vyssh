@@ -1,10 +1,7 @@
 const { Client } = require("ssh2");
 const { buildSshAuth } = require("./sshAuth");
 
-/**
- * One-shot SSH connection test (without dropping the active connection & without auto-reconnect).
- * Returns: { ok, latencyMs, host, port, username, shellOk, error, timestamp }
- */
+
 function testSshConnection(config, options = {}) {
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
   const startedAt = Date.now();

@@ -149,7 +149,7 @@ app.get("/api/logs", requireAuth, (req, res) => {
     if (len > 0) fs.readSync(fd, buf, 0, len, size - len);
     text = buf.toString("utf8");
   } catch (_) {
-    /* file does not exist yet */
+    
   } finally {
     if (fd !== null) {
       try { fs.closeSync(fd); } catch (_) {}
@@ -797,7 +797,7 @@ function parsePorts(stdout) {
   });
 }
 
-let publicIpCache = null; // { ip, at }
+let publicIpCache = null; 
 let publicIpProbe = null;
 const PUBLIC_IP_TTL_MS = 10 * 60 * 1000;
 
@@ -815,9 +815,9 @@ async function getPublicIp() {
         return ip;
       }
     } catch (_) {
-      /* fall back to the config host */
+      
     }
-    return sshConfig.host; // fallback: host from config (may be a hostname)
+    return sshConfig.host; 
   })().finally(() => {
     publicIpProbe = null;
   });
@@ -991,7 +991,7 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
     let alive = new Set();
     if (tunnels.length) alive = await tunnelManager.alivePids(tunnels.map((t) => t.pid));
     const liveTunnels = tunnels.filter((t) => alive.has(Number(t.pid)));
-    if (liveTunnels.length !== tunnels.length) saveTunnels(liveTunnels); // drop the dead ones
+    if (liveTunnels.length !== tunnels.length) saveTunnels(liveTunnels); 
     const tunnelByPort = new Map(liveTunnels.map((t) => [String(t.port), t]));
 
     const viaLabel = { ngrok: "Ngrok tunnel" };
@@ -1048,7 +1048,7 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
         ngrokToken: Boolean(t.ngrokTokenFile)
       };
     } catch (_) {
-      /* remote busy → default false */
+      
     }
 
     res.json({

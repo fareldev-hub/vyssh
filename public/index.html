@@ -6,6 +6,7 @@
 <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
 <meta content="#0a0a0c" name="theme-color"/>
 <title>VySSH</title>
+<meta name="description" content="VySSH remote access dashboard for SSH terminal, remote desktop, files, port forwarding, logs, and settings."/>
 <link href="/favicon.svg" rel="icon" type="image/svg+xml"/>
 <link href="https://fonts.googleapis.com" rel="preconnect"/>
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
@@ -684,6 +685,250 @@
     .swal2-detail-row.is-ok b { color: #c4b5fd; }
     .swal2-detail-row b a { color: #c4b5fd; text-decoration: none; }
     .swal2-detail-row b a:hover { text-decoration: underline; }
+  
+    
+    html { scroll-behavior: smooth; }
+    body { overscroll-behavior-x: none; }
+    button, a, input, select, textarea { touch-action: manipulation; }
+    .main-content, .main, .panel, .card, .set-card { min-width: 0; }
+    .card, .port-card, .set-card, .modal-card { overflow-wrap: anywhere; }
+    .terminal-body, .logs-body, .modal-body, .move-list {
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+    .terminal-body .xterm { height: 100%; }
+    .terminal-body .xterm-viewport { overscroll-behavior: contain; }
+    .chart, .logs-chart-wrap canvas { max-width: 100%; }
+    img, video, canvas, iframe { max-width: 100%; }
+    .btn, .tab, .logs-filter-btn, .ports-icon-btn, .set-eye {
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .tab { min-width: 0; }
+    .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .input, .desktop-field input { min-width: 0; }
+    .modal-card { min-width: 0; }
+    .modal-body pre, .md-preview pre { max-width: 100%; }
+    .modal-body pre code { white-space: pre; }
+    .logs-body { overflow-x: auto; }
+    .log-line { min-width: 420px; }
+    .fm-grid { min-width: 0; }
+    .fm-actionbar, .set-bar { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+
+    @media (max-width: 720px) {
+      .sidebar { overflow-x: auto; }
+      .nav-menu { min-width: 0; }
+      .tab { padding-inline: 2px; font-size: 10px; }
+      .tab i { font-size: 17px; }
+      .topbar { min-width: 0; }
+      .topbar-right { gap: 7px; }
+      .donate-btn { min-height: 38px; padding-inline: 10px; }
+      .status-chip { min-height: 38px; max-width: 46vw; }
+      .main { overflow-x: clip; }
+      .desktop-controls { min-width: 0; }
+      .desktop-viewport { width: 100%; }
+      .fm-actionbar { max-width: 100%; }
+      .fm-actionbar .actions { min-width: 0; }
+      .fm-actionbar .btn { min-width: 0; white-space: normal; }
+      .set-bar { max-width: 100%; }
+      .modal { padding-left: max(0px, var(--safe-l)); padding-right: max(0px, var(--safe-r)); }
+      .modal-card { max-width: 100%; }
+    }
+    @media (max-width: 420px) {
+      .page-brand h1 { font-size: 18px; }
+      .topbar-right { gap: 6px; }
+      .donate-btn { gap: 5px; padding-inline: 8px; font-size: 11px; }
+      .status-chip { max-width: 42vw; gap: 6px; font-size: 11px; }
+      .card { padding: 12px; }
+      .terminal-card { padding: 0; }
+      .desktop-controls { grid-template-columns: minmax(0, 1fr); }
+      .desktop-actions { grid-column: auto; flex-wrap: wrap; }
+      .desktop-actions .btn { min-width: 0; }
+      .desktop-footer { align-items: flex-start; flex-direction: column; }
+      .port-row { grid-template-columns: 58px minmax(0, 1fr); }
+      .logs-toolbar { align-items: flex-start; flex-direction: column; }
+      .logs-filter { max-width: 100%; }
+      .logs-filter-btn { padding-inline: 9px; }
+      .addport-swal-actions.swal2-actions { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 340px) {
+      .tab { font-size: 9px; }
+      .tab i { font-size: 15px; }
+      .donate-btn span { display: none; }
+      .status-chip { max-width: 48vw; }
+      .main { padding-left: calc(10px + var(--safe-l)); padding-right: calc(10px + var(--safe-r)); }
+    }
+    @media (hover: none) {
+      .btn:hover:not(:disabled), .tab:hover, .fm-item:hover, .port-card:hover {
+        transform: none;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+
+  
+    
+    .terminal-card .card-head .toolbar{justify-content:flex-start;margin-left:0}
+    .pathbar{display:flex;flex-wrap:nowrap;align-items:stretch;gap:8px}
+    .pathbar .input{flex:1 1 0;width:0;min-width:0}
+    .pathbar .btn{flex:0 0 42px;width:42px;min-width:42px;min-height:42px;padding:0;justify-content:center;gap:0}
+    .pathbar .btn .btn-label{display:none}
+    .fm-toolbar{display:flex;flex-wrap:nowrap;gap:8px;width:100%}
+    .fm-toolbar .btn{display:flex;flex:1 1 0;min-width:0;min-height:42px;align-items:center;justify-content:center;padding:0;gap:0}
+    .fm-toolbar .btn .btn-label{display:none}
+    .fm-toolbar .btn i{font-size:15px}
+    .ports-head{display:flex;flex-wrap:nowrap;align-items:center;gap:10px}
+    .ports-summary{display:flex;flex:1 1 0;min-width:0;flex-wrap:nowrap;gap:8px}
+    .ports-search{flex:1 1 0;min-width:0;max-width:none}
+    .ports-status{display:none}
+    .ports-toolbar-actions{display:flex;flex:0 0 auto;flex-wrap:nowrap;gap:8px}
+    .ports-toolbar-actions .btn{min-width:42px;min-height:42px;padding:0 10px;white-space:nowrap}
+    @media(max-width:720px){
+      .terminal-card .card-head{flex-direction:row;align-items:center;flex-wrap:wrap}
+      .term-heading{width:auto;flex:1 1 100%}
+      .terminal-card .card-head .toolbar{width:100%;justify-content:flex-start;flex:0 0 100%;gap:8px}
+      .terminal-card .card-head .toolbar .btn{flex:0 0 42px;width:42px;min-width:42px;height:42px}
+      .pathbar{display:flex;flex-wrap:nowrap;grid-template-columns:none;gap:6px}
+      .pathbar .input{grid-column:auto;flex:1 1 0;width:0;min-width:0;font-size:16px}
+      .pathbar .btn,.pathbar .btn-icon{grid-column:auto;flex:0 0 40px;width:40px;min-width:40px;min-height:44px}
+      .fm-toolbar{display:flex;flex-wrap:nowrap}
+      .fm-toolbar .btn{flex:1 1 0;min-width:0;min-height:44px}
+      .ports-head{flex-direction:row;align-items:center;flex-wrap:nowrap}
+      .ports-summary{flex:1 1 0;flex-direction:row;align-items:center;min-width:0}
+      .ports-search{width:auto;max-width:none;flex:1 1 0;min-width:0}
+      .ports-search .input{height:44px;min-height:44px;font-size:14px}
+      .ports-toolbar-actions{display:flex;flex:0 0 auto;width:auto;gap:6px}
+      .ports-toolbar-actions .btn{flex:0 0 42px;width:42px;min-width:42px;min-height:44px;padding:0;font-size:0;justify-content:center}
+      .ports-toolbar-actions .btn i{font-size:14px}
+    }
+    @media(max-width:360px){
+      .ports-toolbar-actions .btn{flex-basis:38px;width:38px;min-width:38px}
+      .pathbar .btn,.pathbar .btn-icon{flex-basis:36px;width:36px;min-width:36px}
+    }
+
+
+    
+    .ports-toolbar-actions .btn{
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      line-height:1;
+      gap:0;
+      text-align:center;
+    }
+    .ports-toolbar-actions .btn i{
+      display:block;
+      line-height:1;
+      margin:0;
+      padding:0;
+    }
+    .terminal-card .card-head .toolbar{
+      justify-content:flex-end !important;
+      margin-left:auto;
+    }
+    @media(max-width:720px){
+      .terminal-card .card-head .toolbar{
+        justify-content:flex-end !important;
+        margin-left:auto;
+      }
+    }
+  
+
+    
+    .terminal-card .card-head{
+      display:flex;
+      flex-direction:row;
+      align-items:center;
+      justify-content:space-between;
+      flex-wrap:wrap;
+      gap:8px 12px;
+    }
+    .terminal-card .term-heading{
+      display:flex;
+      flex:1 1 220px;
+      align-items:center;
+      flex-wrap:wrap;
+      min-width:0;
+      gap:6px 12px;
+    }
+    .terminal-card .card-head .toolbar{
+      display:flex;
+      flex:0 1 auto;
+      align-items:center;
+      justify-content:flex-end !important;
+      flex-wrap:wrap;
+      width:auto;
+      min-width:0;
+      margin-left:auto;
+      gap:8px;
+    }
+    .terminal-card .card-head .toolbar>.btn{
+      display:inline-flex;
+      flex:0 0 42px;
+      align-items:center;
+      justify-content:center;
+      width:42px;
+      min-width:42px;
+      height:42px;
+      padding:0;
+    }
+    @media(max-width:720px){
+      .terminal-card .card-head{
+        flex-direction:row;
+        align-items:center;
+        flex-wrap:wrap;
+      }
+      .terminal-card .term-heading{
+        flex:1 1 180px;
+        width:auto;
+      }
+      .terminal-card .card-head .toolbar{
+        flex:0 1 auto;
+        width:auto;
+        justify-content:flex-end !important;
+        margin-left:auto;
+      }
+    }
+    @media(max-width:420px){
+      .terminal-card .card-head{gap:8px}
+      .terminal-card .term-heading{flex-basis:150px;gap:5px 8px}
+      .terminal-card .term-state{font-size:11px}
+      .terminal-card .card-head .toolbar{gap:5px}
+      .terminal-card .card-head .toolbar>.btn{flex-basis:38px;width:38px;min-width:38px;height:38px}
+    }
+
+    
+    .fm-toolbar .btn{
+      display:flex;
+      flex:1 1 0;
+      min-width:0;
+      min-height:42px;
+      align-items:center;
+      justify-content:center;
+      gap:8px;
+      padding:0 14px;
+      white-space:nowrap;
+    }
+    .fm-toolbar .btn .btn-label{
+      display:inline !important;
+    }
+    .fm-toolbar .btn i{
+      display:inline-block;
+      flex:0 0 auto;
+      font-size:15px;
+      line-height:1;
+    }
+    @media(max-width:720px){
+      .fm-toolbar .btn{
+        flex:1 1 0;
+        min-width:0;
+        min-height:44px;
+        padding:0 10px;
+        gap:7px;
+      }
+      .fm-toolbar .btn .btn-label{display:inline !important}
+    }
   </style>
 </head>
 <body>
@@ -811,13 +1056,13 @@
 <section class="panel" id="panel-files">
 <div class="pathbar">
 <input aria-label="Path remote" autocapitalize="off" class="input" id="pathInput" placeholder="Remote directory" spellcheck="false" type="text" value="."/>
-<button class="btn btn-primary" id="goBtn" type="button"><i class="fa-solid fa-arrow-right"></i> Go</button>
-<button class="btn" id="upBtn" type="button"><i class="fa-solid fa-arrow-up"></i> Up</button>
+<button aria-label="Go to directory" class="btn btn-primary" id="goBtn" title="Go" type="button"><i class="fa-solid fa-arrow-right"></i><span class="btn-label">Go</span></button>
+<button aria-label="Go to parent directory" class="btn" id="upBtn" title="Up" type="button"><i class="fa-solid fa-arrow-up"></i><span class="btn-label">Up</span></button>
 <button aria-label="Refresh" class="btn btn-icon" id="refreshFilesBtn" title="Refresh" type="button"><i class="fa-solid fa-arrows-rotate"></i></button>
 </div>
 <div class="toolbar fm-toolbar">
-<button class="btn" id="mkdirBtn" type="button"><i class="fa-solid fa-folder-plus"></i> New Folder</button>
-<label class="btn"><i class="fa-solid fa-upload"></i> <span id="uploadLabel">Upload</span><input class="hidden" id="uploadInput" multiple type="file"/></label>
+<button aria-label="Create new folder" class="btn" id="mkdirBtn" title="New folder" type="button"><i class="fa-solid fa-folder-plus"></i><span class="btn-label">New Folder</span></button>
+<label aria-label="Upload files" class="btn" title="Upload"><i class="fa-solid fa-upload"></i><span class="btn-label" id="uploadLabel">Upload</span><input class="hidden" id="uploadInput" multiple type="file"/></label>
 </div>
 <div class="fm-progress" aria-live="polite">
 <div class="fm-tasks hidden" id="fmTasks"></div>
