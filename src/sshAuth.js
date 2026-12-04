@@ -1,6 +1,5 @@
 const fs = require("fs");
 
-// Build the auth object for the ssh2 Client from the SSHManager configuration.
 function buildSshAuth(config) {
   const auth = {
     host: config.host,

@@ -296,12 +296,6 @@ class SSHManager {
     });
   }
 
-  // Detect the terminal session's shell PID: climb from this exec process to the
-  // root of the sshd connection (listener), then traverse all of its descendants.
-  // Because exec uses a separate SSH connection from `client.shell()`, the two
-  // only meet at a common ancestor (the listener process). Candidates = processes
-  // that have a tty and are not sshd processes; login shells are prioritized
-  // (args starting with "-"), e.g. `-bash` from `client.shell()`.
   async findShellPids() {
     const script = [
       "Q=$$",
@@ -346,7 +340,6 @@ class SSHManager {
     const allPids = (stdout.match(/^CAND\s+(\d+)/gm) || [])
       .map((l) => Number(l.split(/\s+/)[1]))
       .filter((n) => Number.isInteger(n) && n > 1);
-    // Priority: login shell; if none, all tty-bearing candidates
     return loginPids.length ? loginPids : allPids;
   }
 }

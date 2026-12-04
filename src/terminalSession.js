@@ -1,12 +1,3 @@
-// SSH terminal session that persists on the server side.
-//
-// - One shell (PTY) is opened through SSHManager and is NOT closed when the
-//   WebSocket client goes away, so a page reload / brief disconnect does not
-//   lose the session.
-// - All output is stored in a buffer (scrollback) and replayed to clients
-//   that reconnect.
-// - The session only ends when its SSH disconnects or the user requests a
-//   new session.
 
 const MAX_BUFFER_CHARS = 150000;
 
@@ -32,7 +23,6 @@ class TerminalSession {
     return Boolean(this.stream);
   }
 
-  // Open the shell if none exists yet; reconnecting clients use the same session.
   open() {
     if (this.closed) return Promise.reject(new Error("Terminal session already closed"));
     if (this.stream) return Promise.resolve(this.stream);
@@ -102,7 +92,6 @@ class TerminalSession {
     }
   }
 
-  // Connect one WebSocket client: send the scrollback first, then register it.
   async attach(ws) {
     try {
       await this.open();
@@ -132,7 +121,6 @@ class TerminalSession {
 
   detach(ws) {
     if (!this.clients.delete(ws)) return;
-    // The session is intentionally not closed: waiting for the next client (page reload).
     this.logger.info(`[Terminal] Client detached (${this.clients.size} active, session kept)`);
   }
 
@@ -154,8 +142,6 @@ class TerminalSession {
     this.buffer = "";
   }
 
-  // Terminal session shell PID (used to filter ports so only processes
-  // launched from the VySSH terminal are shown). Result is cached.
   async resolveShellPids() {
     if (!this.stream) return [];
     if (this.shellPids.length) return this.shellPids;
@@ -179,7 +165,6 @@ class TerminalSession {
     return this.pidProbe;
   }
 
-  // Force a new session ("New session" button): close the old shell, clear the buffer.
   reset() {
     const stream = this.stream;
     this.stream = null;
@@ -216,8 +201,6 @@ class TerminalSession {
     this.logger.info("[Terminal] Terminal session closed");
   }
 
-  // Shell ends (SSH disconnects / exiting the shell): notify the clients then
-  // close their connections so the UI automatically retries when SSH is back.
   handleEnd(stream) {
     if (this.stream !== stream) return;
     this.stream = null;

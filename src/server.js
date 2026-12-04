@@ -69,7 +69,6 @@ const sshManager = new SSHManager(sshConfig, console);
 const tunnelManager = new TunnelManager(sshManager, console);
 const projectTunnelManager = new ProjectTunnelManager(console);
 
-// ── State tunnel (saved in config.json so it survives a server restart) ──
 function readTunnels() {
   const list = readConfig().TUNNELS;
   return Array.isArray(list) ? list : [];
@@ -81,7 +80,6 @@ function saveTunnels(list) {
   writeConfig(cfg);
 }
 
-// Simple in-memory rate limiter
 const rateMap = new Map();
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_MAX = 100;
@@ -135,7 +133,6 @@ app.get("/ssh/status", (_req, res) => {
   res.json(sshManager.getStatus());
 });
 
-// The server log (app.log) is read from the tail of the file to keep it light, like `vyssh logs`.
 app.get("/api/logs", requireAuth, (req, res) => {
   const limit = Math.max(1, Math.min(500, Number.parseInt(req.query.lines, 10) || 200));
   let text = "";
@@ -184,7 +181,6 @@ app.get("/api/logs", requireAuth, (req, res) => {
   });
 });
 
-// Clear the same log file that `vyssh logs` reads in the CLI.
 app.post("/api/logs/clear", requireAuth, (_req, res) => {
   try {
     fs.writeFileSync(LOG_FILE, "", "utf8");
@@ -220,8 +216,6 @@ app.post("/ssh/disconnect", requireAuth, async (_req, res) => {
   }
 });
 
-// Test the SSH connection without touching the currently active connection.
-// Can accept form overrides (host/port/user/password/key/no-auth) from the UI.
 app.post("/ssh/test", requireAuth, async (req, res) => {
   try {
     const saved = readConfig();
@@ -548,7 +542,6 @@ function parsePorts(stdout) {
   });
 }
 
-// ---------- Public IP (detected via SSH) + public URL ----------
 let publicIpCache = null; // { ip, at }
 let publicIpProbe = null;
 const PUBLIC_IP_TTL_MS = 10 * 60 * 1000;
@@ -581,7 +574,6 @@ function formatPublicUrl(ip, port) {
   return `http://${host}:${port}`;
 }
 
-// ---------- Remote parent PID map (to filter ports belonging to a terminal session) ----------
 async function getProcessTree() {
   const r = await sshManager.exec("ps -eo pid=,ppid=", { timeout: 8000 });
   const map = new Map();
@@ -706,7 +698,6 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
     const showAllSessions = _req.query.scope === "all";
     const selectedSession = terminalSessions.get(String(_req.query.sessionId || "")) || terminalSessions.get(defaultTerminalSessionId);
 
-    // Shell PIDs of the selected session; scope=all intentionally bypasses this filter.
     let shellPids = [];
     if (!showAllSessions && selectedSession) {
       try {
@@ -727,9 +718,6 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
       return { ...p, pid: m ? Number(m[1]) : null, host: bindHost, public: isPublicBind, url };
     });
 
-    // Filter: only ports run from the selected session, unless scope=all.
-    // If the shell PID is not known yet (e.g. no terminal session exists), show
-    // all ports with a marker so they remain useful.
     let filterMode = "all";
     if (!showAllSessions && shellPids.length) {
       try {
@@ -741,11 +729,9 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
       }
     }
 
-    // Ports registered via the "Add Port" feature are always shown
     const publicIp = await getPublicIp();
     const exposedList = readExposedPorts();
 
-    // Tunnel state: check that the pid is still alive on the remote
     const tunnels = readTunnels();
     let alive = new Set();
     if (tunnels.length) alive = await tunnelManager.alivePids(tunnels.map((t) => t.pid));
@@ -786,7 +772,6 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
       ...allPorts.filter((p) => !exposedPorts.has(String(p.port))),
       ...(projectPort ? [projectPort] : [])
     ];
-    // Set publicUrl (the tunnel if active, or the detected public IP)
     for (const p of merged) {
       if (p.port) {
         if (p.localProject) continue;
@@ -800,7 +785,6 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
       }
     }
 
-    // Tunnel tool availability for the UI (cached for 5 minutes)
     let tunnelTools = { ngrok: false, ngrokToken: false };
     try {
       const t = await tunnelManager.detectTools();
@@ -837,7 +821,6 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
   }
 });
 
-// Register the remote port through Ngrok.
 app.post("/api/ports/expose", requireAuth, async (req, res) => {
   try {
     const rawPort = req.body && (req.body.port !== undefined ? req.body.port : req.body.portNumber);
@@ -885,7 +868,6 @@ app.post("/api/ports/expose", requireAuth, async (req, res) => {
       const cfg = readConfig();
       cfg.EXPOSED_PORTS = updated;
       writeConfig(cfg);
-      // Update the config in server memory (other fields are unchanged)
       Object.assign(config, readConfig());
     } else if (existing.via !== via) {
       const updated = current.map((e) =>
@@ -936,7 +918,6 @@ app.post("/api/ngrok/project/disconnect", requireAuth, async (_req, res) => {
   }
 });
 
-// Remove a port registered via the dashboard; the related tunnel is stopped as well.
 app.post("/api/ports/remove", requireAuth, async (req, res) => {
   try {
     const port = Number(req.body && req.body.port);
@@ -971,7 +952,6 @@ app.post("/api/ports/remove", requireAuth, async (req, res) => {
   }
 });
 
-// Stop the tunnel for a port (the remote process is killed, state is cleaned up)
 app.post("/api/ports/tunnel/stop", requireAuth, async (req, res) => {
   try {
     const port = Number(req.body && req.body.port);
@@ -1206,8 +1186,6 @@ wss.on("connection", async (ws, req) => {
     return;
   }
 
-  // Input arriving before the shell is ready (e.g. when a new session opens)
-  // is queued first, not discarded.
   const queued = [];
   let attached = false;
   let closed = false;
@@ -1249,7 +1227,6 @@ wss.on("connection", async (ws, req) => {
   });
   ws.on("error", () => terminalSession.detach(ws));
 
-  // ?reset=1 → the user requests a new session
   if (requestUrl.searchParams.get("reset") === "1") terminalSession.reset();
 
   const ok = await terminalSession.attach(ws);
@@ -1267,7 +1244,6 @@ function applySettingsUpdates(updates) {
   const sensitive = ["SSH_PASSWORD", "SSH_PRIVATE_KEY", "SSH_PRIVATE_KEY_PATH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
   for (const k of allowed) {
     if (Object.prototype.hasOwnProperty.call(updates, k)) {
-      // Sensitive fields already masked ("***") do not overwrite the stored value
       next[k] = sensitive.includes(k) ? unmaskValue(updates[k], current[k]) : updates[k];
     }
   }

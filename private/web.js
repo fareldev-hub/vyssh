@@ -1064,7 +1064,6 @@
     }
 
     function renderPorts(data) {
-      // All running ports are shown; search only filters the view.
       const search = ($('portsSearch')?.value || '').trim();
       const list = allPorts.filter((port) => !search || String(port.port || '').includes(search));
 
@@ -1128,7 +1127,6 @@
       $('portsStatus').textContent = 'Loading...';
       $('portsBody').innerHTML = portsEmpty('fa-spinner fa-spin', 'Loading...');
       try {
-        // Always fetch every running port from the remote, without a session filter.
         const data = await requestJson('/api/ports?scope=all');
         if (!data.ok) throw new Error(data.message || 'Failed to load ports');
         allPorts = data.ports || [];
@@ -1325,7 +1323,6 @@
       }
     });
 
-    // ── Logs ──────────────────────────────────────────────────────────────
     let logsLastData = null;
     let logsFilter = 'all';
 
@@ -1363,7 +1360,6 @@
       const baseline = height - padY;
       const max = Math.max(1, ...list.map((b) => Number(b.total) || 0));
 
-      // Area line chart anchored to the bottom, like the CPU/signal charts.
       const toPoints = (pick) => list.map((bucket, i) => {
         const value = Math.max(0, Number(pick(bucket)) || 0) / max;
         return {
@@ -1372,7 +1368,6 @@
         };
       });
 
-      // Bezier curve (Catmull-Rom) so the line is smooth like a stock chart.
       function curveTo(points) {
         if (points.length < 2) {
           if (points.length) ctx.lineTo(points[0].x, points[0].y);

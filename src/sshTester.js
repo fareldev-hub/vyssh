@@ -35,7 +35,6 @@ function testSshConnection(config, options = {}) {
     }, timeoutMs);
 
     client.on("ready", () => {
-      // Verify light command execution (some servers disable exec)
       client.exec("echo vyssh-ok", (err, stream) => {
         if (err) return finish({ ok: true, shellOk: false });
         let out = "";

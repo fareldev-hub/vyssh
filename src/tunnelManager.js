@@ -1,10 +1,5 @@
 "use strict";
 
-// Remote port tunnel using Ngrok on the SSH host; Add Port can accept a token
-// or use the default authtoken already stored on the host.
-//
-// All processes are run on the remote with `nohup ... &` so they stay alive
-// after the SSH exec channel finishes.
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const shellQuote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
@@ -22,7 +17,6 @@ class TunnelManager {
     return this.sshManager.exec(cmd, { timeout });
   }
 
-  // Detect tools on the remote (cached for 5 minutes)
   async detectTools(force = false) {
     if (!force && this.toolsCache && Date.now() - this.toolsCache.at < TOOLS_CACHE_MS) {
       return this.toolsCache;
@@ -79,7 +73,6 @@ class TunnelManager {
     return bin;
   }
 
-  // Start a tunnel for a port. Returns { ok, url, pid, logFile, provider }.
   async startTunnel({ port, provider, ngrokToken }) {
     const n = Number(port);
     if (!Number.isInteger(n) || n < 1 || n > 65535) {
@@ -157,7 +150,6 @@ class TunnelManager {
     }
   }
 
-  // PIDs that are still alive (to validate state in config)
   async alivePids(pids) {
     const list = (pids || []).map(Number).filter((p) => Number.isInteger(p) && p > 0);
     if (!list.length) return new Set();

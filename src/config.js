@@ -1,7 +1,6 @@
 const fs = require("fs");
 const path = require("path");
 
-// Path relative to this file so it stays portable across Linux/Windows/WSL.
 const CONFIG_FILE = path.join(__dirname, "../config.json");
 
 const DEFAULT_CONFIG = {
@@ -14,21 +13,15 @@ const DEFAULT_CONFIG = {
   SSH_PRIVATE_KEY: "",
   SSH_NO_AUTH: false,
   ADMIN_API_KEY: "",
-  // Ports registered by the user via the "Add Port" feature (automatic public link)
   EXPOSED_PORTS: [],
-  // Ngrok Authtoken for the tunnel in the Add Port feature
   NGROK_AUTHTOKEN: "",
-  // Active tunnel state on the remote: [{ port, provider, url, pid, startedAt }]
   TUNNELS: []
 };
 
 const SENSITIVE_KEYS = ["SSH_PASSWORD", "SSH_PRIVATE_KEY", "SSH_PRIVATE_KEY_PATH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
 
-// Value sent back from the UI when the field is already masked
 const MASKED_PLACEHOLDER = "***";
 
-// Legacy configuration format: { port, ssh: { host: "user@host", port, username, ... } }
-// Converted to the new format so credentials are not lost (e.g. the Test connection button).
 function normalizeLegacyShape(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   if (raw.SSH_HOST !== undefined || raw.host !== undefined) return null;
@@ -59,7 +52,6 @@ function readConfig() {
         merged[key] = parsed[key];
       }
     }
-    // The legacy format is read in memory without overwriting the existing file.
     return merged;
   } catch (_) {
     return { ...DEFAULT_CONFIG };
@@ -80,7 +72,6 @@ function maskConfig(config) {
   return masked;
 }
 
-// If the UI sends back an already-masked value, use the stored value.
 function unmaskValue(incoming, saved) {
   if (incoming === MASKED_PLACEHOLDER) return saved;
   return incoming;
@@ -121,7 +112,6 @@ function sanitizeString(value, maxLen = 512) {
   return value.trim().slice(0, maxLen);
 }
 
-// config.json shape -> shape understood by SSHManager
 function buildSshConfig(config) {
   return {
     host: validateHost(config.SSH_HOST) || "127.0.0.1",
