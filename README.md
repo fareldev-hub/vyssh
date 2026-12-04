@@ -28,35 +28,22 @@
 - **Remote Desktop** — Access a VNC desktop forwarded through the SSH tunnel.
 - **Port Management** — Expose remote ports publicly via Ngrok or serveo tunnels.
 - **CLI Interface** — Interactive TUI monitor and command-line controls.
-- **Resource Monitor** — Live CPU, RAM, disk, and load gauges with a scrolling server log.
+- **Resource Monitor** — Live CPU, RAM, disk, and load gauges; view server logs with `vyssh logs`.
 
 ---
 
 ## Installation
 
-VySSH can be installed **two ways** — both result in the same global `vyssh` command and share the same configuration location (`~/.vyssh`), so they are interchangeable.
-
-| Method | Best for | Installs to | Config location |
-|---|---|---|---|
-| `npm install -g vyssh` | Fast, updates easily | `node_modules` | `~/.vyssh-data/config.json` |
-| `install.sh` (GitHub) | No npm needed, self-contained | `~/.vyssh` (project dir) | `~/.vyssh-data/config.json` |
+VySSH is installed from **GitHub** via `install.sh`. The installer downloads the project, installs dependencies, creates the configuration, and registers the global `vyssh` command. Runtime data (config, logs, pid) is kept separately in `~/.vyssh-data`, so it survives project updates.
 
 ### Requirements
 
 - Linux or WSL
 - Node.js 22 or newer
-- npm (for the npm method, or just Node + the project for the GitHub method)
-- curl or wget and tar (for the GitHub method)
+- npm (used by the installer to install project dependencies)
+- curl or wget and tar
 
-### Method 1 — Install via npm
-
-```bash
-npm install -g vyssh
-```
-
-This registers the global `vyssh` command. Runtime data (config, logs, pid) is stored in `~/.vyssh-data`, so it is not lost when you run `npm update -g vyssh` or `npm uninstall -g vyssh` (the config survives updates; run `vyssh uninstall` to remove it).
-
-### Method 2 — Install from GitHub (installer)
+### Install from GitHub (installer)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/fareldev-hub/vyssh/main/install.sh | bash
@@ -261,17 +248,9 @@ This single command will:
 
 1. Stop all running VySSH server processes.
 2. Delete the runtime data directory `~/.vyssh-data` (config.json, app.log, app.pid).
-3. If installed via the GitHub installer, also remove the `vyssh` CLI wrapper, clean the PATH entry from `~/.bashrc`/`~/.zshrc`, and delete the project directory.
-4. If installed via npm, tell you to finish with `npm uninstall -g vyssh`.
+3. Remove the `vyssh` CLI wrapper, clean the PATH entry from `~/.bashrc`/`~/.zshrc`, and delete the project directory.
 
 ---
-
-### Uninstall (npm install)
-
-```bash
-vyssh uninstall          # stops server + removes ~/.vyssh-data
-npm uninstall -g vyssh  # removes the npm package itself
-```
 
 ### Uninstall (GitHub installer)
 
@@ -292,12 +271,8 @@ vyssh stop
 #### 2. Remove the CLI command
 
 ```bash
-# GitHub installer
 sudo rm -f /usr/local/bin/vyssh
 rm -f "$HOME/.local/bin/vyssh"
-
-# npm
-npm uninstall -g vyssh
 ```
 
 #### 3. Remove the data directory (config, logs, pid)
@@ -306,7 +281,7 @@ npm uninstall -g vyssh
 rm -rf "$HOME/.vyssh-data"
 ```
 
-#### 4. Remove the project files (GitHub installer only)
+#### 4. Remove the project files
 
 The GitHub installer places the project in `$INSTALL_DIR` (default `~/.vyssh`).
 The runtime data is kept separate in `~/.vyssh-data`, so you can remove them

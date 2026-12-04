@@ -170,6 +170,18 @@ function logoLines() {
   });
 }
 
+const ASCII_LOGO = [
+  " __   __  __   __  ____   ____   _   _ ",
+  " \\ \\ / /  \\ \\ / / / ___| / ___| | | | |",
+  "  \\ V /    \\ V /  \\___ \\ \\___ \\ | |_| |",
+  "   \\_/      \\_/    ___) | ___) | |  _  |",
+  "                  |____/ |____/  |_| |_|"
+];
+
+function asciiLogoLines() {
+  return ASCII_LOGO.map((line) => C.silver(line));
+}
+
 const COMMANDS = [
   { id: "start", name: "start", aliases: ["run", "monitor", "m"] },
   { id: "background", name: "bg", aliases: ["background", "start-background", "daemon"] },
@@ -568,7 +580,7 @@ function formatClock() {
 }
 
 function spinner(message) {
-  const frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+  const frames = supportsUnicode() ? ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] : SPINNER_ASCII;
   const label = String(message || "");
   const interactive = Boolean(process.stdout.isTTY);
   let frame = 0;
@@ -611,6 +623,20 @@ function stripAnsi(s) {
 
 function visibleLen(s) {
   return stripAnsi(s).length;
+}
+
+function isTermux() {
+  return Boolean(process.env.TERMUX_VERSION) || String(process.env.PREFIX || "").includes("com.termux");
+}
+
+function supportsUnicode() {
+  if (process.env.VYSSH_UNICODE === "1" || process.env.VYSSH_ASCII === "0") return true;
+  if (process.env.VYSSH_ASCII === "1" || process.env.NO_UNICODE === "1") return false;
+  if (String(process.env.TERM || "").toLowerCase() === "dumb") return false;
+  if (isTermux()) return false;
+  const locale = String(process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG || "").toUpperCase();
+  if (locale && !locale.includes("UTF-8") && !locale.includes("UTF8") && !locale.includes("UTF")) return false;
+  return true;
 }
 
 function padded(text, width) {
@@ -1065,7 +1091,7 @@ function buildHeader(state, cols, level, cards) {
   const lines = [];
   const overall = overallStatus(cards);
 
-  if (level >= 1) {
+  if (level >= 1 && supportsUnicode()) {
     for (const line of logoLines()) lines.push(center(line, cols));
   }
 
@@ -1197,6 +1223,7 @@ function renderServerMonitor(state) {
 }
 
 const WAITING_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPINNER_ASCII = ["|", "/", "-", "\\"];
 let waitingFrame = 0;
 
 function renderWaitingScreen() {
@@ -1206,7 +1233,8 @@ function renderWaitingScreen() {
   const top = Math.max(Math.floor((rows - 6) / 2), 0);
   for (let i = 0; i < top; i++) lines.push("");
 
-  const spin = WAITING_FRAMES[waitingFrame % WAITING_FRAMES.length];
+  const spinnerFrames = supportsUnicode() ? WAITING_FRAMES : SPINNER_ASCII;
+  const spin = spinnerFrames[waitingFrame % spinnerFrames.length];
   const dots = ".".repeat(waitingFrame % 4);
   waitingFrame += 1;
 
@@ -1280,10 +1308,14 @@ function printCard(title, color, items, footer) {
 function printBanner() {
   const cols = termCols();
   const out = [""];
-  if (cols >= LOGO_WIDTH + 3) {
+  const unicode = supportsUnicode();
+  const asciiWidth = ASCII_LOGO.reduce((m, l) => Math.max(m, l.length), 0);
+  if (unicode && cols >= LOGO_WIDTH + 3) {
     for (const line of logoLines()) out.push(center(line, cols));
+  } else if (!unicode && cols >= asciiWidth + 3) {
+    for (const line of asciiLogoLines()) out.push(center(line, cols));
   } else {
-    out.push(center(gradient("V Y S S H", GRADIENT_START, GRADIENT_END), cols));
+    out.push(center(gradient(unicode ? "V Y S S H" : "VYSSH", GRADIENT_START, GRADIENT_END), cols));
   }
   out.push("");
   out.push(center(C.text("SSH Dashboard & Management Console"), cols));
