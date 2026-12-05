@@ -1,47 +1,64 @@
 <p align="center">
-   <img src="public/banner.png" style="border-radius:10px;" alt="VySSH" />
+  <img src="public/banner.png" width="100%" alt="VySSH" />
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/VySSH-SSH%20Dashboard-6366f1?style=for-the-badge" alt="VySSH" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js 22+" />
-  <img src="https://img.shields.io/badge/License-Apache%202.0-blue?style=for-the-badge" alt="Apache 2.0 License" /><a href="https://github.com/fareldev-hub/vyssh">
+  <img src="https://img.shields.io/badge/License-Apache%202.0-blue?style=for-the-badge" alt="Apache 2.0 License" />
+  <a href="https://github.com/fareldev-hub/vyssh">
     <img src="https://img.shields.io/badge/GitHub-Repository-black?style=for-the-badge&logo=github" alt="GitHub Repository" />
-  </a><a href="https://github.com/fareldev-hub/vyssh/releases">
+  </a>
+  <a href="https://github.com/fareldev-hub/vyssh/releases">
     <img src="https://img.shields.io/badge/Download-Latest%20Release-success?style=for-the-badge&logo=github" alt="Latest Release" />
+  </a>
+  <a href="https://www.npmjs.com/package/@fareldev-hub/vyssh">
+    <img src="https://img.shields.io/badge/npm-%40fareldev--hub%2Fvyssh-CB3837?style=for-the-badge&logo=npm&logoColor=white" alt="npm @fareldev-hub/vyssh" />
   </a>
 </p>
 
 <p align="center">
-  A simple and powerful SSH dashboard built with Node.js.<br />
-  Manage remote servers through a web dashboard and CLI.
+  <a href="#-features">Features</a> ·
+  <a href="#-installation">Installation</a> ·
+  <a href="#-quick-start">Quick Start</a> ·
+  <a href="#-cli-commands">CLI Commands</a> ·
+  <a href="#-how-it-works">How It Works</a> ·
+  <a href="#-uninstallation">Uninstallation</a>
 </p>
 
 ---
 
 ## Features
 
-- **SSH Auto-Reconnect** — Automatically reconnects dropped SSH connections with exponential backoff.
-- **Web Dashboard** — Manage remote servers through a modern single-page web interface.
-- **Persistent Terminal** — Terminal sessions survive page reloads and are resumed on reconnect.
-- **SFTP File Manager** — Browse, upload, download, rename, and delete remote files and folders.
-- **Remote Desktop** — Access a VNC desktop forwarded through the SSH tunnel.
-- **Port Management** — Expose remote ports publicly via Ngrok tunnels.
-- **CLI Interface** — Interactive TUI monitor and command-line controls.
-- **Resource Monitor** — Live CPU, RAM, disk, and load gauges; view server logs with `vyssh logs`.
+| Feature | Description |
+|---|---|
+| **SSH Auto-Reconnect** | Automatically reconnects dropped SSH connections with exponential backoff + jitter. |
+| **Web Dashboard** | Manage remote servers through a modern single-page web interface. |
+| **Persistent Terminal** | Terminal sessions survive page reloads and are resumed on reconnect. |
+| **SFTP File Manager** | Browse, upload, download, rename, and delete remote files and folders. |
+| **Remote Desktop** | Access a VNC desktop forwarded through the SSH tunnel. |
+| **Port Management** | Expose remote ports publicly via Ngrok tunnels. |
+| **CLI Interface** | Interactive TUI monitor and command-line controls. |
+| **Resource Monitor** | Live CPU, RAM, disk, and load gauges; view server logs with `vyssh logs`. |
 
 ---
 
 ## Installation
 
-VySSH is installed from **GitHub** via `install.sh`. The installer downloads the project, installs dependencies, creates the configuration, and registers the global `vyssh` command. Runtime data (config, logs, pid) is kept separately in `~/.vyssh-data`, so it survives project updates.
+> VySSH is installed from **GitHub** via `install.sh`. The installer downloads the project, installs dependencies, creates the configuration, and registers the global `vyssh` command. Runtime data (config, logs, pid) is kept separately in `~/.vyssh-data`, so it survives project updates.
 
-### Requirements
+**Supported tools:**
 
-- Linux or WSL
-- Node.js 22 or newer
-- npm (used by the installer to install project dependencies)
-- curl or wget and tar
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 22+" />
+  <img src="https://img.shields.io/badge/npm-any-CB3837?style=for-the-badge&logo=npm&logoColor=white" alt="npm" />
+  <img src="https://img.shields.io/badge/curl-4E5C29?style=for-the-badge&logo=gnubash&logoColor=white" alt="curl" />
+  <img src="https://img.shields.io/badge/wget-4E5C29?style=for-the-badge&logo=gnubash&logoColor=white" alt="wget" />
+  <img src="https://img.shields.io/badge/tar-4E5C29?style=for-the-badge&logo=gnutar&logoColor=white" alt="tar" />
+  <img src="https://img.shields.io/badge/Linux-111111?style=for-the-badge&logo=linux&logoColor=white" alt="Linux" />
+  <img src="https://img.shields.io/badge/Git%20Bash-F05032?style=for-the-badge&logo=git&logoColor=white" alt="Git Bash" />
+  <img src="https://img.shields.io/badge/Termux-000000?style=for-the-badge&logo=android&logoColor=white" alt="Termux" />
+</p>
 
 ### Install
 
@@ -49,17 +66,25 @@ VySSH is installed from **GitHub** via `install.sh`. The installer downloads the
 curl -fsSL https://raw.githubusercontent.com/fareldev-hub/vyssh/main/install.sh | bash
 ```
 
-### Start VySSH
+To update, simply re-run the same command.
+
+---
+
+## Quick Start
+
+**1. Start VySSH**
 
 ```bash
 vyssh
 ```
 
-### Open Dashboard
+**2. Open the dashboard in your browser**
 
 ```text
 http://localhost:3000
 ```
+
+**3. Configure your SSH server** in the dashboard settings (host, port, user, password/key) — then enjoy a persistent terminal, file manager, and remote desktop.
 
 ---
 
@@ -77,40 +102,6 @@ http://localhost:3000
 | `vyssh uninstall` | `remove`, `uninst` | Stop the server and remove the VySSH installation |
 | `vyssh help` | `-h`, `?` | Display help |
 | `vyssh version` | `-v` | Show the version |
-
-### Examples
-
-Start in foreground:
-
-```bash
-vyssh start
-```
-
-Start in background:
-
-```bash
-vyssh start -b
-```
-
-Stop server:
-
-```bash
-vyssh stop
-```
-
-Check server status:
-
-```bash
-curl http://localhost:3000/health
-```
-
-Uninstall VySSH (stop server, remove CLI command, clean PATH, delete install directory):
-
-```bash
-vyssh uninstall
-```
-
----
 
 ## How It Works
 
@@ -238,15 +229,8 @@ This single command will:
 2. Delete the runtime data directory `~/.vyssh-data` (config.json, app.log, app.pid).
 3. Remove the `vyssh` CLI wrapper, clean the PATH entry from `~/.bashrc`/`~/.zshrc`, and delete the project directory.
 
----
-
-### Uninstall (GitHub installer)
-
-```bash
-vyssh uninstall          # stops server, removes data dir, CLI wrapper, and project files
-```
-
-### Manual Uninstall
+<details>
+<summary><b>Manual Uninstall</b> (click to expand)</summary>
 
 If you cannot run `vyssh uninstall`, or need to remove leftover files:
 
@@ -272,8 +256,7 @@ rm -rf "$HOME/.vyssh-data"
 #### 4. Remove the project files
 
 The GitHub installer places the project in `$INSTALL_DIR` (default `~/.vyssh`).
-The runtime data is kept separate in `~/.vyssh-data`, so you can remove them
-independently.
+The runtime data is kept separate in `~/.vyssh-data`, so you can remove them independently.
 
 ```bash
 rm -rf "$INSTALL_DIR"   # default: ~/.vyssh
@@ -298,21 +281,11 @@ VySSH and its configuration will now be removed.
 
 > **Warning:** Uninstallation permanently deletes the `~/.vyssh-data` directory and its `config.json` file. Back up your configuration before proceeding if you need it later. Node.js and npm will not be removed.
 
+</details>
+
 ---
 
-## Developer
-
-<p align="center">
-  <img src="https://github.com/fareldev-hub.png" width="120" height="120" alt="Farel Alfareza" />
-</p>
-
-<h3 align="center">Farel Alfareza</h3>
-
-<p align="center">
-  Web & App Developer · Indonesia<br />
-  Building tools and applications with a focus on functionality and simplicity.
-</p>
-
+</br>
 <p align="center">
   <a href="https://github.com/fareldev-hub">
     <img src="https://img.shields.io/badge/GitHub-@fareldev--hub-black?style=for-the-badge&logo=github" alt="GitHub Profile" />
@@ -322,12 +295,16 @@ VySSH and its configuration will now be removed.
   </a>
 </p>
 
----
-
 ## License
 
 Copyright © 2026 Farel Alfareza.
 
-Licensed under the **Apache License 2.0**.
+Licensed under the **[Apache License 2.0](LICENSE)**.
 
 See [LICENSE](LICENSE) for details.
+
+---
+
+<p align="center">
+  Made with care by <a href="https://github.com/fareldev-hub">fareldev-hub</a>
+</p>
