@@ -43,7 +43,7 @@ VySSH is installed from **GitHub** via `install.sh`. The installer downloads the
 - npm (used by the installer to install project dependencies)
 - curl or wget and tar
 
-### Install from GitHub (installer)
+### Install
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/fareldev-hub/vyssh/main/install.sh | bash
