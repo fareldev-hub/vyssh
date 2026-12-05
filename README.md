@@ -49,18 +49,6 @@ VySSH is installed from **GitHub** via `install.sh`. The installer downloads the
 curl -fsSL https://raw.githubusercontent.com/fareldev-hub/vyssh/main/install.sh | bash
 ```
 
-The installer automatically:
-
-1. Checks Node.js and required dependencies.
-2. Downloads VySSH to `~/.vyssh` (the install directory).
-3. Installs npm dependencies.
-4. Creates the configuration file in `~/.vyssh-data/config.json`.
-5. Registers the `vyssh` command.
-6. Displays installation details.
-7. Asks whether to run VySSH immediately.
-
-After installation, type `y` and press Enter to launch VySSH.
-
 ### Start VySSH
 
 ```bash
