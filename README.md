@@ -26,7 +26,7 @@
 - **Persistent Terminal** — Terminal sessions survive page reloads and are resumed on reconnect.
 - **SFTP File Manager** — Browse, upload, download, rename, and delete remote files and folders.
 - **Remote Desktop** — Access a VNC desktop forwarded through the SSH tunnel.
-- **Port Management** — Expose remote ports publicly via Ngrok or serveo tunnels.
+- **Port Management** — Expose remote ports publicly via Ngrok tunnels.
 - **CLI Interface** — Interactive TUI monitor and command-line controls.
 - **Resource Monitor** — Live CPU, RAM, disk, and load gauges; view server logs with `vyssh logs`.
 
