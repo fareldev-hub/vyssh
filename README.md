@@ -17,15 +17,6 @@
   </a>
 </p>
 
-<p align="center">
-  <a href="#-features">Features</a> ·
-  <a href="#-installation">Installation</a> ·
-  <a href="#-quick-start">Quick Start</a> ·
-  <a href="#-cli-commands">CLI Commands</a> ·
-  <a href="#-how-it-works">How It Works</a> ·
-  <a href="#-uninstallation">Uninstallation</a>
-</p>
-
 ---
 
 ## Features
