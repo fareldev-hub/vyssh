@@ -34,10 +34,6 @@
 
 ---
 
-## Installation
-
-> VySSH is installed from **GitHub** via `install.sh`. The installer downloads the project, installs dependencies, creates the configuration, and registers the global `vyssh` command. Runtime data (config, logs, pid) is kept separately in `~/.vyssh-data`, so it survives project updates.
-
 **Supported tools:**
 
 <p align="center">
@@ -52,12 +48,23 @@
 </p>
 
 ### Install
-
+To download this package you will be given 2 options, namely, download using curl or npm
+For curl (github) :
 ```bash
 curl -fsSL https://raw.githubusercontent.com/fareldev-hub/vyssh/main/install.sh | bash
 ```
+NPM :
+```bash
+npm install -g @fareldev-hub/vyssh
+```
 
-To update, simply re-run the same command.
+### Update
+
+If you want to use github directly, please download it using the same command.
+If you are using npm run the following command to update the package :
+```bash
+npm update -g @fareldev-hub/vyssh
+```
 
 ---
 
@@ -75,7 +82,7 @@ vyssh
 http://localhost:3000
 ```
 
-**3. Configure your SSH server** in the dashboard settings (host, port, user, password/key) — then enjoy a persistent terminal, file manager, and remote desktop.
+**3. Configure your SSH server** in the dashboard settings
 
 ---
 
@@ -208,7 +215,7 @@ sequenceDiagram
 
 ## Uninstallation
 
-### Quick Uninstall (Recommended)
+### Option 1 — GitHub installer
 
 ```bash
 vyssh uninstall
@@ -219,6 +226,18 @@ This single command will:
 1. Stop all running VySSH server processes.
 2. Delete the runtime data directory `~/.vyssh-data` (config.json, app.log, app.pid).
 3. Remove the `vyssh` CLI wrapper, clean the PATH entry from `~/.bashrc`/`~/.zshrc`, and delete the project directory.
+
+### Option 2 — npm
+
+```bash
+npm uninstall -g @fareldev-hub/vyssh
+```
+
+Then remove the runtime data directory:
+
+```bash
+rm -rf "$HOME/.vyssh-data"
+```
 
 <details>
 <summary><b>Manual Uninstall</b> (click to expand)</summary>
