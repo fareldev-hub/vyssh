@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>Changelog · VySSH</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"/>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0b0b0f;
+  --surface:#141419;
+  --surface-2:#1a1a20;
+  --surface-3:#212128;
+  --border:#2d2d36;
+  --border-strong:#3a3a45;
+  --text:#f4f4f6;
+  --muted:#9d9daa;
+  --accent:#e5e5e5;
+  --ok:#86efac;
+  --warn:#fde68a;
+  --bad:#fda4c4;
+  --radius:16px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  min-height:100vh;
+  padding:clamp(18px,5vw,40px) clamp(14px,5vw,24px) 56px;
+  background:
+    radial-gradient(900px 460px at 50% -220px,rgba(255,255,255,.055),transparent 70%),
+    var(--bg);
+  color:var(--text);
+  font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:760px;margin:0 auto}
+.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:22px}
+.back{
+  display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;
+  border:1px solid var(--border);border-radius:11px;background:var(--surface-2);
+  color:var(--muted);font-size:13px;font-weight:600;text-decoration:none;
+  transition:background .18s,border-color .18s,color .18s,transform .18s;
+}
+.wrap .back{margin-top:22px}
+.back:hover{background:var(--surface-3);border-color:var(--border-strong);color:var(--text);transform:translateY(-1px)}
+.back:active{transform:translateY(0)}
+.title{display:flex;align-items:center;gap:12px;margin:0;font-size:clamp(20px,5.5vw,25px);font-weight:800;letter-spacing:-.025em}
+.title-ico{
+  display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;
+  background:rgba(255,255,255,.08);border:1px solid var(--border);color:var(--accent);font-size:15px;
+}
+.card{
+  position:relative;background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius);padding:clamp(16px,4.5vw,22px);margin-bottom:16px;
+  animation:rise .4s cubic-bezier(.2,.75,.3,1) both;
+}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.card-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:6px}
+.card-ico{
+  display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:10px;
+  background:rgba(255,255,255,.07);border:1px solid var(--border);color:var(--accent);font-size:13px;
+}
+.card-head h2{margin:0;font-size:15.5px;font-weight:700;letter-spacing:-.01em;line-height:1.35}
+.card-sub{margin:3px 0 0;color:var(--muted);font-size:12.8px;line-height:1.55}
+.card.is-update{border-color:rgba(253,230,138,.3);background:linear-gradient(180deg,rgba(253,230,138,.07),transparent 55%),var(--surface)}
+.card.is-update .card-ico{color:var(--warn);background:rgba(253,230,138,.12);border-color:rgba(253,230,138,.3)}
+.info-list{margin-top:14px}
+.info-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--border)}
+.info-row:last-child{border-bottom:0;padding-bottom:0}
+.info-row:first-child{padding-top:0}
+.info-label{display:inline-flex;align-items:center;gap:10px;color:var(--muted);font-size:13.5px;min-width:0}
+.info-label i{width:16px;text-align:center;font-size:13px;flex:none;opacity:.9}
+.info-val{font-size:13.5px;font-weight:600;text-align:right;overflow-wrap:anywhere}
+.info-val.mono{font-family:var(--mono);font-weight:500}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 11px;
+  border:1px solid var(--border);border-radius:99px;background:var(--surface-2);
+  color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;
+}
+.pill i{font-size:10.5px}
+.pill.ok{color:var(--ok);border-color:rgba(134,239,172,.32);background:rgba(134,239,172,.1)}
+.pill.warn{color:var(--warn);border-color:rgba(253,230,138,.32);background:rgba(253,230,138,.1)}
+.pill.err{color:var(--bad);border-color:rgba(253,164,196,.32);background:rgba(253,164,196,.1)}
+.action{display:flex;flex-direction:column;gap:12px;margin-top:16px;align-items:flex-start}
+.action[hidden]{display:none}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 15px;
+  border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--muted);
+  font:600 13px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap;
+  transition:background .16s,border-color .16s,color .16s,transform .16s;
+}
+.btn:hover{background:var(--surface-3);border-color:var(--border-strong);color:var(--text)}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn-icon{width:36px;height:32px;padding:0;flex:none}
+.cmd{display:flex;align-items:center;gap:10px;padding:9px 9px 9px 14px;background:var(--surface-2);border:1px solid var(--border);border-radius:11px;width:100%}
+.cmd[hidden]{display:none}
+.cmd-tag{display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--muted);font-size:10.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.cmd code{flex:1;min-width:0;font:500 13px/1.5 var(--mono);color:var(--text);overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
+.table-scroll{width:100%;overflow-x:auto}
+.ver-table{width:100%;min-width:320px;border-collapse:collapse;text-align:left}
+.ver-table th{padding:10px 8px;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.ver-table td{padding:12px 8px;border-bottom:1px solid var(--border);vertical-align:middle;font-size:13.5px}
+.ver-table th:first-child,.ver-table td:first-child{padding-left:0}
+.ver-table th:last-child,.ver-table td:last-child{padding-right:0}
+.ver-table tbody tr:last-child td{border-bottom:0}
+.ver-table td.table-state{padding:26px 8px;color:var(--muted);text-align:center;font-size:13px}
+.ver-table td.table-state i{margin-right:8px}
+.ver-cell{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ver-num{font:600 13.5px/1.4 var(--mono);white-space:nowrap}
+.ver-date{color:var(--muted);font-size:12.5px;white-space:nowrap}
+.swal-cmd{
+  margin:16px auto 0;max-width:100%;padding:12px 15px;background:#1a1a20;border:1px solid #2d2d36;
+  border-radius:11px;text-align:left;font:500 13px/1.5 var(--mono);color:#f4f4f6;
+  overflow-x:auto;white-space:nowrap;
+}
+.swal2-popup .swal2-html-container{text-align:center}
+.swal2-confirm.swal-btn{background:#e5e5e5;color:#0b0b0f;border:none;border-radius:10px;box-shadow:none;padding:.62em 1.3em;font-weight:700;font-size:14px}
+.swal2-cancel.swal-btn{background:#212128;color:#f4f4f6;border:1px solid #2d2d36;border-radius:10px;box-shadow:none;padding:.62em 1.3em;font-weight:600;font-size:14px}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (max-width:600px){
+  .cmd-tag{display:none}
+  .cmd{padding:9px 9px 9px 12px}
+  .info-label{font-size:13px}
+  .info-val{font-size:13px}
+  .ver-table th{padding:9px 6px}
+  .ver-table td{padding:10px 6px}
+}
+@media (max-width:380px){
+  .title{gap:10px}
+  .title-ico{width:34px;height:34px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1 class="title"><span class="title-ico"><i class="fa-solid fa-code-branch"></i></span>Changelog</h1>
+  </div>
+
+  <section class="card" id="statusCard">
+    <div class="info-list">
+      <div class="info-row">
+        <span class="info-label"><i class="fa-solid fa-laptop"></i>Current version</span>
+        <span class="info-val mono" id="curVersion">&mdash;</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label"><i class="fa-solid fa-cloud-arrow-down"></i>Latest version</span>
+        <span class="info-val mono" id="newVersion">&mdash;</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label"><i class="fa-solid fa-signal"></i>Status</span>
+        <span class="pill" id="statusPill"><i class="fa-solid fa-spinner spin"></i> Checking</span>
+      </div>
+    </div>
+    <div class="action" id="updateAction" hidden>
+      <button class="btn" id="btnShowUpdate" type="button"><i class="fa-solid fa-bell"></i>View update command</button>
+      <div class="cmd" id="updateCmdBox" hidden>
+        <span class="cmd-tag"><i class="fa-solid fa-terminal"></i>Command</span>
+        <code id="updateCmd"></code>
+        <button class="btn btn-icon" id="copyUpdateCmd" type="button" title="Copy again" aria-label="Copy again"><i class="fa-regular fa-copy"></i></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="table-scroll">
+      <table class="ver-table" aria-label="npm versions">
+        <thead>
+          <tr><th>Version</th><th>Released</th></tr>
+        </thead>
+        <tbody id="verRows">
+          <tr><td class="table-state" colspan="2"><i class="fa-solid fa-spinner spin"></i>Loading versions&hellip;</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <a class="back" href="/"><i class="fa-solid fa-arrow-left"></i><span>Back</span></a>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
+<script>
+(function () {
+  var PACKAGES = ['vyssh'];
+  var $ = function (id) { return document.getElementById(id); };
+
+  function parseSemver(value) {
+    var parts = String(value || '').trim().replace(/^v/i, '').split(/[.\-+]/).map(function (n) { return parseInt(n, 10); });
+    return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+  }
+
+  function isVersionOlder(current, latest) {
+    var a = parseSemver(current);
+    var b = parseSemver(latest);
+    for (var i = 0; i < 3; i++) {
+      if (a[i] < b[i]) return true;
+      if (a[i] > b[i]) return false;
+    }
+    return false;
+  }
+
+  function esc(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  async function getLocalVersion() {
+    try {
+      var res = await fetch('/api/version', { cache: 'no-store' });
+      var data = await res.json();
+      if (data && data.version) return data.version;
+    } catch (_) {}
+    try { return localStorage.getItem('vyssh_update_current') || null; } catch (_) { return null; }
+  }
+
+  async function getServerCheck() {
+    try {
+      var res = await fetch('/api/update-check', { cache: 'no-store', headers: { Accept: 'application/json' } });
+      if (!res.ok) return null;
+      var data = await res.json();
+      return data && data.ok ? data : null;
+    } catch (_) { return null; }
+  }
+
+  async function getRegistryLatest(pkg) {
+    try {
+      var res = await fetch('https://registry.npmjs.org/' + encodeURIComponent(pkg) + '/latest', {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' }
+      });
+      if (!res.ok) return null;
+      var data = await res.json();
+      return (data && data.version) || (data && data['dist-tags'] && data['dist-tags'].latest) || null;
+    } catch (_) { return null; }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () {});
+    }
+    return Promise.resolve();
+  }
+
+  function formatDate(value) {
+    if (!value) return '';
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+
+  function renderVersions(versions, current, latest) {
+    var rows = $('verRows');
+    if (!rows) return;
+    if (!versions || !versions.length) {
+      rows.innerHTML = '<tr><td class="table-state" colspan="2"><i class="fa-solid fa-triangle-exclamation"></i>Unable to reach the npm registry.</td></tr>';
+      return;
+    }
+    rows.innerHTML = versions.map(function (entry) {
+      var ver = entry.version;
+      var tags = '';
+      if (latest && ver === latest) tags += '<span class="pill warn"><i class="fa-solid fa-star"></i>Latest</span>';
+      if (current && ver === current) tags += '<span class="pill ok"><i class="fa-solid fa-check"></i>Installed</span>';
+      return '<tr>' +
+        '<td><span class="ver-cell"><span class="ver-num">v' + esc(ver) + '</span>' + tags + '</span></td>' +
+        '<td class="ver-date">' + esc(formatDate(entry.date)) + '</td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  function showUpdateAlert(current, latest, pkg) {
+    var cmd = 'npm update -g ' + pkg;
+
+    if (typeof Swal === 'undefined') {
+      $('updateCmd').textContent = cmd;
+      $('updateCmdBox').hidden = false;
+      $('copyUpdateCmd').onclick = function () { copyText(cmd); };
+      return;
+    }
+
+    Swal.fire({
+      icon: 'info',
+      title: 'Latest version released',
+      html: 'A new update is available, the version installed on your device is outdated.' +
+        '<div class="swal-cmd">' + esc(cmd) + '</div>',
+      showCancelButton: true,
+      confirmButtonText: 'Copy command',
+      cancelButtonText: 'Close',
+      background: '#141419',
+      color: '#f4f4f6',
+      iconColor: '#fde68a',
+      customClass: { confirmButton: 'swal-btn', cancelButton: 'swal-btn' },
+      preConfirm: function () {
+        copyText(cmd);
+        var btn = Swal.getConfirmButton();
+        if (btn) {
+          btn.textContent = 'Copied!';
+          setTimeout(function () {
+            try {
+              var popup = Swal.getPopup();
+              var open = popup ? popup.querySelector('.swal2-confirm') : null;
+              if (open) open.textContent = 'Copy command';
+            } catch (_) {}
+          }, 1500);
+        }
+        return false;
+      }
+    });
+  }
+
+  function renderStatus(current, latest, pkg) {
+    $('curVersion').textContent = current ? 'v' + current : '\u2014';
+    $('newVersion').textContent = latest ? 'v' + latest : '\u2014';
+
+    var pill = $('statusPill');
+    var action = $('updateAction');
+
+    if (!latest) {
+      pill.className = 'pill err';
+      pill.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> Registry unreachable';
+      action.hidden = true;
+      return;
+    }
+
+    if (current && isVersionOlder(current, latest)) {
+      pill.className = 'pill warn';
+      pill.innerHTML = '<i class="fa-solid fa-bell"></i> Need Update';
+      $('statusCard').classList.add('is-update');
+      action.hidden = false;
+      $('btnShowUpdate').onclick = function () { showUpdateAlert(current, latest, pkg); };
+      setTimeout(function () { showUpdateAlert(current, latest, pkg); }, 450);
+    } else {
+      pill.className = 'pill ok';
+      pill.innerHTML = '<i class="fa-solid fa-circle-check"></i> Up to date';
+      action.hidden = true;
+    }
+  }
+
+  async function render() {
+    var check = await getServerCheck();
+    var current = (check && check.current) || (await getLocalVersion());
+    var latest = check ? check.latest : null;
+    var pkg = (check && check.package) || PACKAGES[0];
+
+    if (!latest) {
+      for (var i = 0; i < PACKAGES.length && !latest; i++) {
+        latest = await getRegistryLatest(PACKAGES[i]);
+        if (latest) pkg = PACKAGES[i];
+      }
+    }
+
+    try {
+      if (!latest) latest = localStorage.getItem('vyssh_update_latest') || null;
+    } catch (_) {}
+
+    var versions = (check && check.versions) || [];
+    if (!versions.length && latest) versions = [{ version: latest, date: null }];
+
+    renderStatus(current, latest, pkg);
+    renderVersions(versions, current, latest);
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>

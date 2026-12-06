@@ -66,11 +66,13 @@ detect_os() {
       log "WSL detected and supported."
       ;;
     macos)
-      warn "macOS is not officially supported or tested."
-      warn "For stable results, use Linux or WSL."
+       log "macOS platform is supported."
       ;;
     windows)
-      warn "Native Windows is not supported. Please use WSL (Ubuntu)."
+       log "Windows platform is supported."
+      ;;
+    android)
+       log "Android platform is supported."
       ;;
     *)
       warn "Unrecognized system. VySSH officially supports Linux and WSL."

@@ -12,25 +12,23 @@
   <a href="https://github.com/fareldev-hub/vyssh/releases">
     <img src="https://img.shields.io/badge/Download-Latest%20Release-success?style=for-the-badge&logo=github" alt="Latest Release" />
   </a>
-  <a href="https://www.npmjs.com/package/@fareldev-hub/vyssh">
-    <img src="https://img.shields.io/badge/npm-%40fareldev--hub%2Fvyssh-CB3837?style=for-the-badge&logo=npm&logoColor=white" alt="npm @fareldev-hub/vyssh" />
+  <a href="https://www.npmjs.com/package/vyssh">
+    <img src="https://img.shields.io/badge/npm-vyssh-CB3837?style=for-the-badge&logo=npm&logoColor=white" alt="npm vyssh" />
   </a>
 </p>
 
 ---
 
-## Features
+**VySSH** is a locally running Node.js SSH dashboard and management console, accessible via `cmd vyssh`, that acts as a bridge between the local machine and remote SSH servers. Users can configure remote hosts through the CLI or web UI, while the local Express server manages SSH connections and acts as a proxy for all remote operations. The web UI never connects directly to remote servers; instead, all requests are handled through the local API and WebSocket. SSH credentials are securely stored locally in `~/.vyssh-data/config.json` with `0600` permissions, and connections automatically recover using exponential backoff with jitter.
 
-| Feature | Description |
-|---|---|
-| **SSH Auto-Reconnect** | Automatically reconnects dropped SSH connections with exponential backoff + jitter. |
-| **Web Dashboard** | Manage remote servers through a modern single-page web interface. |
-| **Persistent Terminal** | Terminal sessions survive page reloads and are resumed on reconnect. |
-| **SFTP File Manager** | Browse, upload, download, rename, and delete remote files and folders. |
-| **Remote Desktop** | Access a VNC desktop forwarded through the SSH tunnel. |
-| **Port Management** | Expose remote ports publicly via Ngrok tunnels. |
-| **CLI Interface** | Interactive TUI monitor and command-line controls. |
-| **Resource Monitor** | Live CPU, RAM, disk, and load gauges; view server logs with `vyssh logs`. |
+[![Architecture diagram of fareldev-hub/vyssh](https://gitdiagram.com/fareldev-hub/vyssh/diagram.png)](https://gitdiagram.com/fareldev-hub/vyssh?utm_source=readme&utm_medium=picture)
+
+<p align="center">
+  <a href="public/diagram.png">
+    <img src="public/diagram.png" width="100%" alt="VySSH architecture diagram" />
+  </a>
+  <br/>
+</p>
 
 ---
 
@@ -55,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/fareldev-hub/vyssh/main/install.sh 
 ```
 NPM :
 ```bash
-npm install -g @fareldev-hub/vyssh
+npm install -g vyssh
 ```
 
 ### Update
@@ -63,7 +61,7 @@ npm install -g @fareldev-hub/vyssh
 If you want to use github directly, please download it using the same command.
 If you are using npm run the following command to update the package :
 ```bash
-npm update -g @fareldev-hub/vyssh
+npm update -g vyssh
 ```
 
 ---
@@ -100,117 +98,6 @@ http://localhost:3000
 | `vyssh uninstall` | `remove`, `uninst` | Stop the server and remove the VySSH installation |
 | `vyssh help` | `-h`, `?` | Display help |
 | `vyssh version` | `-v` | Show the version |
-
-## How It Works
-
-VySSH is a Node.js application that bridges your local machine with a remote SSH server. It acts as a **local proxy and dashboard** — the web UI never talks to the remote server directly.
-
-### Architecture Overview
-
-```mermaid
-flowchart TB
-    subgraph LOCAL["Local Machine"]
-        direction TB
-        UI["Web Dashboard<br/><i>public/index.html</i>"]
-        API["Express API<br/><i>REST · WebSocket · SSE</i>"]
-        SSH["SSH Manager<br/><i>ssh2 · auto-reconnect</i>"]
-        CFG["config.json<br/><i>~/.vyssh-data</i>"]
-    end
-
-    subgraph REMOTE["Remote Server"]
-        direction TB
-        SSHP["SSH Daemon<br/><i>port 22 / custom</i>"]
-        FS["Filesystem<br/><i>SFTP</i>"]
-        SHELL["Shell<br/><i>exec / commands</i>"]
-        VNC["VNC Desktop"]
-    end
-
-    UI -->|"fetch · XHR · EventSource"| API
-    API --> SSH
-    SSH -->|"encrypted tunnel"| SSHP
-    SSHP --> FS
-    SSHP --> SHELL
-    SSHP --> VNC
-    CFG -.->|"load on start"| API
-```
-
-### Security Model
-
-VySSH stores all credentials locally in `~/.vyssh-data/config.json` (file permissions `0600`). The web dashboard only ever talks to the **local Express server** — it never receives raw SSH credentials or opens a direct connection to the remote host.
-
-```mermaid
-sequenceDiagram
-    participant B as Browser
-    participant E as Express Local
-    participant S as ssh2
-    participant R as Remote SSH
-
-    B->>E: POST /api/settings host user pass
-    E->>E: save to ~/.vyssh-data/config.json 0600
-    E->>S: connect host port user pass
-    S->>R: encrypted SSH handshake
-    R-->>S: channel open
-    S-->>E: ready
-    E-->>B: 200 OK
-    Note over B,R: All remote data flows through E only.
-    B->>E: GET /api/system
-    E->>S: exec system-metrics script
-    S->>R: shell channel
-    R-->>S: stdout / stderr
-    S-->>E: result
-    E-->>B: JSON response
-```
-
-### Connection Lifecycle
-
-The SSH manager auto-reconnects with **exponential backoff + jitter**, so a dropped connection recovers without user intervention.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Disconnected
-    Disconnected --> Connecting: start / reconnect
-    Connecting --> Connected: handshake OK
-    Connecting --> Disconnected: error / timeout
-    Connected --> Reconnecting: socket closed
-    Reconnecting --> Connecting: backoff delay
-    Connected --> Disconnected: stop
-```
-
-### Communication Channels
-
-| Channel | Protocol | Used For |
-|---|---|---|
-| Terminal | WebSocket (`/ws/terminal`) | Persistent xterm session over SSH shell |
-| VNC Desktop | WebSocket (`/ws/vnc`) | Binary VNC stream forwarded through SSH |
-| API | HTTP REST | File ops, settings, system metrics, logs |
-| Progress | SSE (`/api/files/jobs/:id/events`) | Live delete / compress / extract progress |
-| Upload | XHR + `upload.onprogress` | Byte-level upload progress |
-
-### Request Lifecycle (File Operation)
-
-```mermaid
-sequenceDiagram
-    participant B as Browser
-    participant A as Express API
-    participant M as Job Manager
-    participant S as SSH SFTP exec
-    participant R as Remote
-
-    B->>A: POST /api/files/delete with path
-    A->>M: createJob delete
-    A-->>B: 202 with jobId
-    B->>A: GET /api/files/jobs/:id/events via SSE
-    M->>S: open SFTP channel
-    S->>R: readdir collect entries
-    loop each entry
-        M->>S: unlink or rmdir
-        M-->>A: progress event with processed / total
-        A-->>B: SSE data with processed and total
-    end
-    M->>A: done
-    A-->>B: SSE data with status done
-```
-
 ---
 
 ## Uninstallation
@@ -230,7 +117,7 @@ This single command will:
 ### Option 2 — npm
 
 ```bash
-npm uninstall -g @fareldev-hub/vyssh
+npm uninstall -g vyssh
 ```
 
 Then remove the runtime data directory:

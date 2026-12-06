@@ -73,12 +73,24 @@ class TunnelManager {
     return bin;
   }
 
+  async hasNgrokToken() {
+    try {
+      const tools = await this.detectTools(true);
+      return Boolean(tools.ngrokTokenFile);
+    } catch (_) {
+      return false;
+    }
+  }
+
   async startTunnel({ port, provider, ngrokToken }) {
     const n = Number(port);
     if (!Number.isInteger(n) || n < 1 || n > 65535) {
       throw new Error("Invalid port (1-65535)");
     }
 
+    if (provider === "tunnl" || provider === "tunnl.gg" || provider === "proxy.tunnl.gg") return this.startTunnl(n);
+    if (provider === "serveo" || provider === "serveo.net") return this.startServeo(n);
+    if (provider === "localhost.run") return this.startLocalhostRun(n);
     if (provider !== "ngrok") throw new Error(`Unknown tunnel provider: ${provider}`);
 
     const tools = await this.detectTools(true);
@@ -140,6 +152,87 @@ class TunnelManager {
     };
   }
 
+  async startTunnl(n) {
+    const log = `/tmp/vyssh-tunnl-${n}.log`;
+    const start = await this.exec(
+      `nohup ssh -t -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o TCPKeepAlive=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=15 -R 80:localhost:${n} proxy.tunnl.gg > ${log} 2>&1 < /dev/null & echo $!`,
+      20000
+    );
+    const pid = Number(String(start.stdout || "").trim().split(/\r?\n/).pop());
+    for (let i = 0; i < 15; i++) {
+      await sleep(2000);
+      const logResult = await this.exec(`cat ${log} 2>/dev/null || true`, 8000);
+      const url = parseTunnelUrl(String(logResult.stdout || "") + "\n" + String(logResult.stderr || ""));
+      if (url) {
+        this.logger.info(`[Tunnel] proxy.tunnl.gg active for port ${n} (pid ${pid})`);
+        return { ok: true, url, pid, logFile: log, provider: "tunnl" };
+      }
+      if (pid && !(await this.isAlive(pid))) break;
+    }
+    if (pid) await this.stopTunnel(pid);
+    return {
+      ok: false,
+      pid,
+      logFile: log,
+      provider: "tunnl",
+      message: "proxy.tunnl.gg URL has not appeared yet — check SSH access to proxy.tunnl.gg and the remote log"
+    };
+  }
+
+  async startServeo(n) {
+    const log = `/tmp/vyssh-serveo-${n}.log`;
+    const start = await this.exec(
+      `nohup ssh -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -o ConnectTimeout=15 -R 80:localhost:${n} serveo.net > ${log} 2>&1 < /dev/null & echo $!`,
+      20000
+    );
+    const pid = Number(String(start.stdout || "").trim().split(/\r?\n/).pop());
+    for (let i = 0; i < 15; i++) {
+      await sleep(2000);
+      const logResult = await this.exec(`cat ${log} 2>/dev/null || true`, 8000);
+      const url = parseTunnelUrl(String(logResult.stdout || "") + "\n" + String(logResult.stderr || ""));
+      if (url) {
+        this.logger.info(`[Tunnel] serveo.net active for port ${n} (pid ${pid})`);
+        return { ok: true, url, pid, logFile: log, provider: "serveo" };
+      }
+      if (pid && !(await this.isAlive(pid))) break;
+    }
+    if (pid) await this.stopTunnel(pid);
+    return {
+      ok: false,
+      pid,
+      logFile: log,
+      provider: "serveo",
+      message: "serveo.net URL has not appeared yet — check SSH access to serveo.net and the remote log"
+    };
+  }
+
+  async startLocalhostRun(n) {
+    const log = `/tmp/vyssh-localhostrun-${n}.log`;
+    const start = await this.exec(
+      `nohup ssh -N -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -o ConnectTimeout=15 -R 80:localhost:${n} localhost.run > ${log} 2>&1 < /dev/null & echo $!`,
+      20000
+    );
+    const pid = Number(String(start.stdout || "").trim().split(/\r?\n/).pop());
+    for (let i = 0; i < 15; i++) {
+      await sleep(2000);
+      const logResult = await this.exec(`cat ${log} 2>/dev/null || true`, 8000);
+      const url = parseTunnelUrl(String(logResult.stdout || "") + "\n" + String(logResult.stderr || ""));
+      if (url) {
+        this.logger.info(`[Tunnel] localhost.run active for port ${n} (pid ${pid})`);
+        return { ok: true, url, pid, logFile: log, provider: "localhost.run" };
+      }
+      if (pid && !(await this.isAlive(pid))) break;
+    }
+    if (pid) await this.stopTunnel(pid);
+    return {
+      ok: false,
+      pid,
+      logFile: log,
+      provider: "localhost.run",
+      message: "localhost.run URL has not appeared yet — check SSH access to localhost.run and the remote log"
+    };
+  }
+
   async isAlive(pid) {
     if (!pid) return false;
     try {
@@ -176,6 +269,16 @@ class TunnelManager {
     this.logger.info(`[Tunnel] Tunnel pid ${p} stopped`);
     return true;
   }
+}
+
+function parseTunnelUrl(output) {
+  const text = String(output || "");
+  const domains = "(?:tunnl\\.gg|serveo\\.net|lhr\\.life|localhost\\.run)";
+  const re = new RegExp(`https?://[A-Za-z0-9-]+\\.${domains}(?::\\d+)?[^\\s"'<>]*`, "i");
+  const m = text.match(re);
+  if (m) return m[0];
+  const fallback = text.match(new RegExp(`https?://[A-Za-z0-9.-]+\\.${domains}(?::\\d+)?[^\\s"'<>]*`, "i"));
+  return fallback ? fallback[0] : "";
 }
 
 module.exports = TunnelManager;

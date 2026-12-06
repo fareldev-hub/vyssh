@@ -4,6 +4,7 @@ const path = require("path");
 const http = require("http");
 const crypto = require("crypto");
 const express = require("express");
+const pkg = require("../package.json");
 const multer = require("multer");
 const { WebSocket, WebSocketServer } = require("ws");
 const SSHManager = require("./sshManager");
@@ -23,7 +24,11 @@ const {
   validateUsername,
   sanitizeString,
   buildSshConfig,
-  authMode
+  authMode,
+  readEnv,
+  readEnvList,
+  writeEnv,
+  parseEnv,
 } = require("./config");
 const { testSshConnection } = require("./sshTester");
 const { paths, ensureDataDir } = require("./paths");
@@ -62,9 +67,18 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; connect-src 'self' ws: wss:; img-src 'self' data: https:; font-src 'self' https:;");
+  // connect-src must allow the npm registry: the header badge and the changelog
+  // page check https://registry.npmjs.org from the browser for new releases.
+  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; connect-src 'self' ws: wss: https://registry.npmjs.org; img-src 'self' data: https:; font-src 'self' https:;");
   next();
 });
+
+// Clean URL: /changelog instead of /changelog.html in the address bar.
+app.get("/changelog", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(__dirname, "../public/changelog.html"));
+});
+app.get("/changelog.html", (_req, res) => res.redirect(302, "/changelog"));
 
 app.use(express.static(path.join(__dirname, "../public")));
 
@@ -87,7 +101,13 @@ const rateMap = new Map();
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_MAX = 100;
 
+// Requests for the bootstrap app script must never be throttled: the page
+// falls back to /404.html when /private/web.js cannot be loaded, so letting
+// the rate limiter reject it would send users to the 404 page.
+const RATE_LIMIT_EXEMPT_PATHS = new Set(["/private/web.js"]);
+
 function rateLimiter(req, res, next) {
+  if (RATE_LIMIT_EXEMPT_PATHS.has(req.path)) return next();
   const ip = req.ip || req.socket.remoteAddress || "unknown";
   const now = Date.now();
   if (!rateMap.has(ip)) rateMap.set(ip, []);
@@ -120,6 +140,64 @@ app.get("/private/web.js", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.type("application/javascript");
   res.sendFile(path.join(__dirname, "../private/web.js"));
+});
+
+app.get("/api/version", (_req, res) => {
+  res.json({ ok: true, version: pkg.version, name: pkg.name });
+});
+
+// Latest release on npm: the unscoped "vyssh" package.
+const UPDATE_PACKAGES = ["vyssh"];
+const UPDATE_CHECK_TTL_MS = 10 * 60 * 1000;
+let updateCheckCache = null;
+
+// Full package document: latest tag plus every published version with its date.
+async function fetchNpmPackageInfo(packageName) {
+  try {
+    const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(packageName)}`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!res.ok) return null;
+    const doc = await res.json();
+    const latest = (doc["dist-tags"] && doc["dist-tags"].latest) || null;
+    const times = doc.time || {};
+    const versions = Object.keys(doc.versions || {})
+      .map((version) => ({ version, date: times[version] || null }))
+      .sort((a, b) => {
+        const ta = a.date ? Date.parse(a.date) : 0;
+        const tb = b.date ? Date.parse(b.date) : 0;
+        if (tb !== ta) return tb - ta;
+        return b.version.localeCompare(a.version, undefined, { numeric: true });
+      });
+    if (!latest && versions.length === 0) return null;
+    return { latest: latest || versions[0].version, versions };
+  } catch (_) {
+    return null;
+  }
+}
+
+app.get("/api/update-check", async (_req, res) => {
+  const current = pkg.version;
+  if (updateCheckCache && Date.now() - updateCheckCache.at < UPDATE_CHECK_TTL_MS) {
+    return res.json({ ok: true, current, ...updateCheckCache, cached: true });
+  }
+
+  let latest = null;
+  let usedPackage = "";
+  let versions = [];
+  for (const name of UPDATE_PACKAGES) {
+    const info = await fetchNpmPackageInfo(name);
+    if (info) {
+      latest = info.latest;
+      versions = info.versions;
+      usedPackage = name;
+      break;
+    }
+  }
+
+  updateCheckCache = { latest, package: usedPackage, versions };
+  res.json({ ok: true, current, latest, package: usedPackage, versions, cached: false });
 });
 
 app.get("/health", (_req, res) => {
@@ -991,10 +1069,9 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
     let alive = new Set();
     if (tunnels.length) alive = await tunnelManager.alivePids(tunnels.map((t) => t.pid));
     const liveTunnels = tunnels.filter((t) => alive.has(Number(t.pid)));
-    if (liveTunnels.length !== tunnels.length) saveTunnels(liveTunnels); 
-    const tunnelByPort = new Map(liveTunnels.map((t) => [String(t.port), t]));
+    const tunnelByPort = new Map(tunnels.map((t) => [String(t.port), t]));
 
-    const viaLabel = { ngrok: "Ngrok tunnel" };
+    const viaLabel = { ngrok: "Ngrok tunnel", serveo: "Serveo.net", "localhost.run": "localhost.run", tunnl: "tunnl.gg" };
     const exposedPorts = new Set(exposedList.map((e) => String(e.port)));
     const exposedEntries = exposedList.map((e) => {
       const port = String(e.port);
@@ -1084,20 +1161,23 @@ app.post("/api/ports/expose", requireAuth, async (req, res) => {
       return res.status(400).json({ ok: false, message: "Invalid port (1-65535)" });
     }
 
-    const via = String((req.body && req.body.via) || "ngrok").toLowerCase();
+    const ngrokToken = String((req.body && req.body.ngrokToken) || "").trim();
+    let via = String((req.body && req.body.via) || "ngrok").toLowerCase();
     if (via !== "ngrok") {
       return res.status(400).json({ ok: false, message: "Invalid public link method" });
     }
 
     let url;
     let tunnelInfo = null;
-    if (via === "ngrok") {
+    const ngrokReady = ngrokToken.length > 0 || (await tunnelManager.hasNgrokToken());
+    if (ngrokReady) {
+      via = "ngrok";
       const previousTunnel = readTunnels().find((t) => Number(t.port) === port);
       if (previousTunnel) await tunnelManager.stopTunnel(previousTunnel.pid);
       const result = await tunnelManager.startTunnel({
         port,
         provider: via,
-          ngrokToken: req.body.ngrokToken || ""
+        ngrokToken
       });
       if (!result.ok) {
         return res.status(502).json({ ok: false, message: result.message || "Failed to start tunnel" });
@@ -1114,6 +1194,10 @@ app.post("/api/ports/expose", requireAuth, async (req, res) => {
       saveTunnels(tunnels);
       url = result.url;
       tunnelInfo = { provider: via, pid: result.pid };
+    } else {
+      via = "direct";
+      const publicIp = await getPublicIp();
+      url = formatPublicUrl(publicIp, port);
     }
 
     const current = readExposedPorts();
@@ -1547,6 +1631,7 @@ function applySettingsUpdates(updates) {
 
   if (next.NGROK_AUTHTOKEN !== undefined) next.NGROK_AUTHTOKEN = sanitizeString(next.NGROK_AUTHTOKEN, 256);
   writeConfig(next);
+  Object.assign(config, next);
 
   const ssh = buildSshConfig(next);
   sshManager.updateConfig(ssh);
@@ -1593,6 +1678,70 @@ app.post("/api/settings/reset", requireAuth, async (req, res) => {
     res.status(500).json({ ok: false, message: "Failed to reset setup" });
   }
 });
+
+app.get("/api/env", requireAuth, (_req, res) => {
+  res.json({ ok: true, env: readEnv(), list: readEnvList(), path: paths.env });
+});
+
+app.post("/api/env", requireAuth, (req, res) => {
+  try {
+    const key = String((req.body && req.body.key) || "").trim();
+    if (!key) return res.status(400).json({ ok: false, message: "Missing env key" });
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return res.status(400).json({ ok: false, message: "Invalid env key" });
+    const value = req.body && req.body.value !== undefined ? String(req.body.value) : "";
+    const type = req.body && req.body.type === "secret" ? "secret" : "config";
+    const current = readEnvList();
+    const next = current.filter((e) => e.key !== key).concat([{ key, value, type }]);
+    writeEnv(next);
+    try { process.env[key] = value; } catch (_) {}
+    res.json({ ok: true, env: readEnv(), list: readEnvList() });
+  } catch (err) { res.status(500).json({ ok: false, message: "Failed to save env" }); }
+});
+
+app.delete("/api/env", requireAuth, (req, res) => {
+  try {
+    const key = String((req.body && req.body.key) || (req.query && req.query.key) || "").trim();
+    if (!key) return res.status(400).json({ ok: false, message: "Missing env key" });
+    writeEnv(readEnvList().filter((e) => e.key !== key));
+    try { delete process.env[key]; } catch (_) {}
+    res.json({ ok: true, env: readEnv(), list: readEnvList() });
+  } catch (err) { res.status(500).json({ ok: false, message: "Failed to delete env" }); }
+});
+
+app.post("/api/env/import", requireAuth, (req, res) => {
+  try {
+    let content = "";
+    if (typeof (req.body && req.body.content) === "string") content = req.body.content;
+    else if (req.body && typeof req.body === "object" && req.body.env && typeof req.body.env === "object") {
+      return res.json(importEnvObject(req.body.env));
+    } else if (req.body && typeof req.body === "object") content = JSON.stringify(req.body);
+    if (!content.trim()) return res.status(400).json({ ok: false, message: "Env content is empty" });
+    const trimmed = content.trim();
+    let parsed = {};
+    if (trimmed.startsWith("{")) {
+      try { parsed = JSON.parse(trimmed); } catch (_) { return res.status(400).json({ ok: false, message: "Invalid JSON env format" }); }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return res.status(400).json({ ok: false, message: "Invalid env object" });
+    } else parsed = parseEnv(trimmed);
+    return res.json(importEnvObject(parsed));
+  } catch (err) { res.status(500).json({ ok: false, message: "Failed to import env" }); }
+});
+
+function importEnvObject(parsed) {
+  const merged = readEnvList().slice();
+  const imported = [];
+  for (const [rawKey, rawValue] of Object.entries(parsed || {})) {
+    const key = String(rawKey).trim();
+    if (!key || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    const value = rawValue === undefined || rawValue === null ? "" : (typeof rawValue === "string" ? rawValue : JSON.stringify(rawValue));
+    const idx = merged.findIndex((e) => e.key === key);
+    if (idx >= 0) merged[idx] = { key, value, type: merged[idx].type === "secret" ? "secret" : "config" }; else merged.push({ key, value, type: "config" });
+    try { process.env[key] = value; } catch (_) {}
+    imported.push(key);
+  }
+  if (!imported.length) return { ok: false, message: "No env keys found" };
+  writeEnv(merged);
+  return { ok: true, imported, env: readEnv(), list: readEnvList() };
+}
 
 app.post("/api/settings/import", requireAuth, async (req, res) => {
   try {

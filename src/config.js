@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const dotenv = require("dotenv");
 const { paths, ensureDataDir, migrateLegacyFiles } = require("./paths");
 
 
@@ -9,6 +10,8 @@ ensureDataDir();
 migrateLegacyFiles();
 
 const CONFIG_FILE = paths.config;
+const ENV_FILE = paths.env;
+const ENV_TYPES_FILE = paths.envTypes;
 
 const DEFAULT_CONFIG = {
   PORT: 3000,
@@ -45,6 +48,45 @@ function normalizeLegacyShape(raw) {
     SSH_PASSWORD: ssh.password,
     SSH_NO_AUTH: ssh.noAuth
   };
+}
+
+function readEnv() {
+  try { return dotenv.parse(fs.readFileSync(ENV_FILE, "utf8")); } catch (_) { return {}; }
+}
+
+function readEnvTypes() {
+  try { const t = JSON.parse(fs.readFileSync(ENV_TYPES_FILE, "utf8")); return (t && typeof t === "object" && !Array.isArray(t)) ? t : {}; } catch (_) { return {}; }
+}
+
+function readEnvList() {
+  const types = readEnvTypes();
+  return Object.entries(readEnv()).map(([key, value]) => ({ key, value, type: types[key] === "secret" ? "secret" : "config" }));
+}
+
+function writeEnv(entries) {
+  ensureDataDir();
+  const list = Array.isArray(entries) ? entries : Object.entries(entries || {});
+  const seen = new Set();
+  const lines = [];
+  const types = {};
+  for (const item of list) {
+    const key = String(Array.isArray(item) ? item[0] : item.key || "").trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const value = Array.isArray(item) ? item[1] : item.value;
+    const type = Array.isArray(item) ? (item[2] && item[2].type) : item.type;
+    types[key] = type === "secret" ? "secret" : "config";
+    const safe = String(value === undefined || value === null ? "" : value).replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/"/g, '\\"');
+    lines.push(`${key}="${safe}"`);
+  }
+  fs.writeFileSync(ENV_FILE, lines.join("\n") + (lines.length ? "\n" : ""), "utf8");
+  try { fs.chmodSync(ENV_FILE, 0o600); } catch (_) {}
+  try { fs.writeFileSync(ENV_TYPES_FILE, JSON.stringify(types, null, 2), "utf8"); fs.chmodSync(ENV_TYPES_FILE, 0o600); } catch (_) {}
+  return readEnv();
+}
+
+function parseEnv(content) {
+  return dotenv.parse(String(content || ""));
 }
 
 function readConfig() {
@@ -160,6 +202,10 @@ module.exports = {
   MASKED_PLACEHOLDER,
   readConfig,
   writeConfig,
+  readEnv,
+  readEnvList,
+  writeEnv,
+  parseEnv,
   maskConfig,
   unmaskValue,
   validatePort,

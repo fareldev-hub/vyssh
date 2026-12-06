@@ -36,18 +36,10 @@
       return notify({ icon: 'error', title, text });
     }
 
-    const API_KEY = localStorage.getItem('vyssh_api_key') || '';
-
     async function requestJson(url, options) {
       const opts = options || {};
       opts.headers = opts.headers || {};
-      if (API_KEY) opts.headers['X-API-Key'] = API_KEY;
       const res = await fetch(url, opts);
-      if (res.status === 401) {
-        localStorage.removeItem('vyssh_api_key');
-        location.reload();
-        throw new Error('Authentication required');
-      }
       const contentType = res.headers.get('content-type') || '';
       if (!/application\/(?:[a-z0-9.-]+\+)?json\b/i.test(contentType)) {
         if (res.status === 404) {
@@ -60,17 +52,7 @@
     }
 
     function jsonPost(body) {
-      return { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': API_KEY }, body: JSON.stringify(body) };
-    }
-
-    function setApiKey(key) {
-      localStorage.setItem('vyssh_api_key', key);
-      location.reload();
-    }
-
-    function clearApiKey() {
-      localStorage.removeItem('vyssh_api_key');
-      location.reload();
+      return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
     }
 
     function setBusy(button, busy, label) {
@@ -105,6 +87,7 @@
         if (tab === 'ports') loadPorts();
         if (tab === 'logs') loadLogs();
         if (tab === 'settings') loadSettings();
+        if (tab === 'env') loadEnv();
       };
     });
 
@@ -198,16 +181,15 @@
       
       pushSignal(status);
 
-      $('heroStatus').textContent = status;
+      $('heroStatus').textContent = '';
       $('heroDot').style.color = color;
       const sideDot = $('sideDot');
       sideDot.style.background = color;
       sideDot.style.boxShadow = `0 0 0 4px ${color}22`;
       sideDot.title = status;
 
-      const labels = { connected: 'Connected', connecting: 'Connecting...', reconnecting: 'Reconnecting...' };
       $('settingsDot').style.color = color;
-      $('settingsConnText').textContent = labels[status] || 'Disconnected';
+      $('settingsConnText').textContent = '';
       const badge = $('settingsBadge');
       if (badge) badge.className = 'badge ' + status;
       const badgeText = $('settingsBadgeText');
@@ -254,7 +236,7 @@
         $('diskTotal').textContent = root ? root.size || '' : '';
         $('diskBar').style.width = root ? Math.min(100, root.percent) + '%' : '0%';
         $('diskDetail').innerHTML = root
-          ? disks.map((disk) => `<div class="disk-row"><span>${esc(disk.target)}</span><span>${esc(disk.used)}/${esc(disk.size)} (${esc(disk.percent)}%)</span></div>`).join('')
+          ? `<div class="disk-row disk-row-root"><span>${esc(root.used)}/${esc(root.size)} (${esc(root.percent)}%)</span></div>`
           : 'Disk not detected';
       } catch (_) {}
     }
@@ -298,7 +280,9 @@
     }
 
     function setTermStatus(text, color) {
-      $('termStatus').textContent = text;
+      // Status SSH tidak ditampilkan di terminal; hanya warna dot yang diubah
+      $('termStatus').textContent = '';
+      $('termStatus').hidden = true;
       $('termDot').style.color = color;
     }
 
@@ -358,7 +342,7 @@
       socket.onopen = () => {
         if (ws !== socket) return;
         try { term.reset(); } catch (_) {}
-        setTermStatus('Connected · session saved', '#e5e5e5');
+        setTermStatus('', '#e5e5e5');
         fitTerminal();
         if ($('panel-status').classList.contains('active') && !touchQuery.matches) term.focus();
       };
@@ -804,7 +788,7 @@
 
     function watchFmJob(jobId, task) {
       return new Promise((resolve, reject) => {
-        const url = `/api/files/jobs/${encodeURIComponent(jobId)}/events${API_KEY ? `?api_key=${encodeURIComponent(API_KEY)}` : ''}`;
+        const url = `/api/files/jobs/${encodeURIComponent(jobId)}/events`;
         const source = new EventSource(url);
         let settled = false;
         source.onmessage = (event) => {
@@ -844,14 +828,8 @@
         const form = new FormData();
         form.append('file', file);
         xhr.open('POST', '/api/files/upload?path=' + encodeURIComponent(currentPath));
-        if (API_KEY) xhr.setRequestHeader('X-API-Key', API_KEY);
         xhr.upload.onprogress = (event) => onProgress(event.loaded, event.total || file.size || 0);
         xhr.onload = () => {
-          if (xhr.status === 401) {
-            localStorage.removeItem('vyssh_api_key');
-            location.reload();
-            return;
-          }
           const contentType = xhr.getResponseHeader('content-type') || '';
           if (!/json/i.test(contentType)) {
             reject(new Error(`The server returned a non-JSON response (HTTP ${xhr.status}).`));
@@ -1324,10 +1302,8 @@
       const cards = list.map((port) => {
         const href = port.publicUrl || port.url || '';
         const portText = esc(String(port.port || '-'));
-        const viaLabel = port.via === 'serveo' ? 'Serveo.net' : port.via === 'ngrok' ? 'Ngrok' : port.via === 'direct' ? 'Public IP' : 'Tunnel';
-        const viaIcon = port.via === 'serveo' ? 'fa-cloud' : port.via === 'ngrok' ? 'fa-arrow-up-right-from-square' : 'fa-globe';
         const badge = port.exposed
-          ? `<span class="port-via"><i class="fa-solid ${viaIcon}"></i>${esc(viaLabel)}</span>`
+          ? `<span class="port-via" title="Tunnel"><i class="fa-solid fa-cloud"></i></span>`
           : '';
         const link = href
           ? `<div class="port-link">
@@ -1378,8 +1354,10 @@
     }
 
     async function loadPorts() {
+      const refreshButton = $('refreshPortsBtn');
       $('portsStatus').textContent = 'Loading...';
       $('portsBody').innerHTML = portsEmpty('fa-spinner fa-spin', 'Loading...');
+      if (refreshButton) setBusy(refreshButton, true, 'Refreshing...');
       try {
         const data = await requestJson('/api/ports?scope=all');
         if (!data.ok) throw new Error(data.message || 'Failed to load ports');
@@ -1398,6 +1376,8 @@
         portsLastData = null;
         $('portsBody').innerHTML = portsEmpty('fa-triangle-exclamation', 'Error: ' + e.message);
         $('portsStatus').textContent = 'Error';
+      } finally {
+        if (refreshButton) setBusy(refreshButton, false);
       }
     }
 
@@ -1430,19 +1410,14 @@
         title: 'Add Port',
         html: `
           <div class="addport-form">
-            <div class="addport-intro">
-              <span class="addport-intro-icon"><i class="fa-solid fa-bolt"></i></span>
-              <span class="addport-intro-copy"><strong>Publish a server service</strong><span>The Ngrok HTTPS link is forwarded to the remote port.</span></span>
-            </div>
             <div class="addport-field">
               <div class="addport-field-head"><label class="addport-label" for="swalPortInput">Service port</label><span class="addport-range">TCP · 1-65535</span></div>
               <div class="addport-port-input"><i class="fa-solid fa-plug"></i><input id="swalPortInput" type="number" min="1" max="65535" placeholder="e.g. 8000" inputmode="numeric" autofocus></div>
             </div>
             <div class="addport-field">
               <div class="addport-field-head"><label class="addport-label" for="swalNgrokTokenInput">Ngrok Authtoken</label><span class="addport-range">Optional</span></div>
-              <input autocomplete="new-password" class="swal2-input addport-input" id="swalNgrokTokenInput" type="password" placeholder="${remoteTokenReady ? 'Leave empty to use the token from SSH' : 'Enter a token or set the default token in SSH'}">
+              <input autocomplete="new-password" class="swal2-input addport-input" id="swalNgrokTokenInput" type="password" placeholder="AUTH">
             </div>
-            <div class="addport-hint" id="swalNgrokHint"></div>
           </div>`,
         background: '#19191e',
         color: '#f4f4f6',
@@ -1457,35 +1432,41 @@
         showCancelButton: true,
         cancelButtonText: 'Cancel',
         allowOutsideClick: false,
-        didOpen: () => {
-          document.getElementById('swalNgrokHint').textContent = remoteTokenReady
-            ? 'An empty token uses the default authtoken stored on the SSH server.'
-            : 'An empty token only works if the authtoken is already stored on the SSH server.';
-        },
         preConfirm: () => {
           const port = Number(document.getElementById('swalPortInput').value);
           if (!port || !Number.isInteger(port) || port < 1 || port > 65535) {
             Swal.showValidationMessage('Port must be a number between 1 and 65535');
             return false;
           }
-          return { port, ngrokToken: document.getElementById('swalNgrokTokenInput').value.trim() };
+          const ngrokTokenEl = document.getElementById('swalNgrokTokenInput');
+          return { port, ngrokToken: ngrokTokenEl ? ngrokTokenEl.value.trim() : '' };
         }
       });
       if (dismiss || !value) return;
 
       const addPortButton = $('addPortBtn');
-      const addPortButtonHtml = addPortButton.innerHTML;
-      addPortButton.disabled = true;
-      addPortButton.innerHTML = '<i class="fa-solid fa-link"></i><span>Creating link...</span>';
+      setBusy(addPortButton, true, 'Creating link...');
+      Swal.fire({
+        title: 'Creating link…',
+        html: `<div class="port-progress" role="progressbar" aria-busy="true" aria-label="Creating link"><div class="port-progress-track"><div class="port-progress-fill"></div></div><div class="port-progress-label">Menyiapkan tunnel…</div></div>`,
+        showConfirmButton: false,
+        showCancelButton: false,
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        background: '#19191e',
+        color: '#f4f4f6',
+        didOpen: () => { try { Swal.showLoading(); } catch (_) {} }
+      });
 
       try {
         const data = await requestJson('/api/ports/expose', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ port: value.port, via: 'ngrok', ngrokToken: value.ngrokToken })
+          body: JSON.stringify({ port: value.port, via: 'ngrok', ngrokToken: value.ngrokToken || '' })
         });
         if (!data.ok) throw new Error(data.message || 'Failed to add port');
-        const viaName = 'Ngrok Tunnel';
+        const viaName = data.via === 'direct' ? 'Public IP' : 'Ngrok Tunnel';
+        try { Swal.close(); } catch (_) {}
         await notify({
           icon: 'success',
           title: 'Port added',
@@ -1497,13 +1478,13 @@
         });
         await loadPorts();
       } catch (e) {
+        try { Swal.close(); } catch (_) {}
         const message = /invalid public link method/i.test(e.message)
           ? 'The server is still running an old provider version. Restart npm run dev / vyssh, then reload the dashboard.'
           : e.message;
         await notifyError('Failed to add port', message);
       } finally {
-        addPortButton.disabled = false;
-        addPortButton.innerHTML = addPortButtonHtml;
+        setBusy(addPortButton, false);
       }
     };
 
@@ -1801,14 +1782,13 @@
         $('setKeyPath').value = settings.SSH_PRIVATE_KEY_PATH || '';
         $('setNoAuth').checked = String(settings.SSH_NO_AUTH).toLowerCase() === 'true';
         $('setAppPort').value = settings.PORT || '3000';
-        $('setApiKey').value = settings.ADMIN_API_KEY || '';
         ngrokTokenSaved = settings.NGROK_AUTHTOKEN === '***';
         $('setNgrokToken').value = '';
         $('setNgrokToken').placeholder = ngrokTokenSaved
           ? 'Token stored · type to replace'
           : 'Enter Ngrok authtoken';
         syncNoAuthUi();
-        setSettingsMsg('Settings dimuat.', 'success');
+        setSettingsMsg('');
         loadStatus();
         await loadProjectNgrokStatus();
       } catch (e) {
@@ -1897,7 +1877,6 @@
           SSH_PRIVATE_KEY_PATH: $('setKeyPath').value.trim(),
           SSH_NO_AUTH: $('setNoAuth').checked ? 'true' : 'false',
           PORT: $('setAppPort').value.trim(),
-          ADMIN_API_KEY: $('setApiKey').value.trim(),
           NGROK_AUTHTOKEN: ngrokToken || (ngrokTokenSaved ? '***' : '')
         }));
         if (!data.ok) throw new Error(data.message || 'Failed to save');
@@ -1910,11 +1889,12 @@
           : 'Enter Ngrok authtoken';
         if (data.status) setStatusUi(data.status);
         if (data.sshOk) {
-          setSettingsMsg(data.message || 'Settings saved and SSH connected.', 'success');
+          // Pesan tidak ditampilkan di navbar / settings bar; cukup SweetAlert
+          setSettingsMsg('');
           await notify({
             icon: 'success',
-            title: 'Connected',
-            text: data.message || 'Settings saved',
+            title: '',
+            text: data.message || 'Settings saved and SSH connected.',
             timer: 1500,
             showConfirmButton: false
           });
@@ -2038,6 +2018,20 @@
 
       if (!result.isConfirmed || !result.value) return;
       const values = result.value;
+
+      // Progress bar sweetalert saat konfigurasi SSH dikirim
+      Swal.fire({
+        title: 'Connecting SSH…',
+        html: `<div class="port-progress" role="progressbar" aria-busy="true" aria-label="Connecting SSH"><div class="port-progress-track"><div class="port-progress-fill"></div></div><div class="port-progress-label">Saving configuration &amp; connecting…</div></div>`,
+        showConfirmButton: false,
+        showCancelButton: false,
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        background: '#19191e',
+        color: '#f4f4f6',
+        didOpen: () => { try { Swal.showLoading(); } catch (_) {} }
+      });
+
       try {
         const data = await requestJson('/api/settings', jsonPost({
           SSH_HOST: values.host,
@@ -2048,6 +2042,7 @@
           SSH_NO_AUTH: values.noAuth ? 'true' : 'false'
         }));
         if (!data.ok) throw new Error(data.message || 'Failed to save SSH configuration');
+        try { Swal.close(); } catch (_) {}
         if (data.status) setStatusUi(data.status);
         await loadSettings().catch(() => {});
         if (data.sshOk) {
@@ -2061,8 +2056,97 @@
           });
         }
       } catch (e) {
+        try { Swal.close(); } catch (_) {}
         await notifyError('SSH configuration failed', e.message);
       }
+    }
+
+    // Sumber update: paket npm. (Sudah tidak pakai GitHub.)
+    // Nama paket yang benar di registry adalah "vyssh".
+    const UPDATE_NPM_PACKAGE = 'vyssh';
+    const UPDATE_PACKAGE_URL = `https://registry.npmjs.org/${UPDATE_NPM_PACKAGE}`;
+    const UPDATE_PACKAGE_FETCH_URL = `${UPDATE_PACKAGE_URL}/latest`;
+    const NOTIF_MAX = 10;
+
+    let notifications = [];
+
+    function renderNotifBadge() {
+      const btn = $('notifBtn');
+      const countEl = $('notifCount');
+      if (!btn) return;
+      const count = notifications.length;
+      btn.hidden = false; // tombol notifikasi selalu tampil di header
+      if (count <= 0) {
+        if (countEl) countEl.textContent = '';
+        btn.setAttribute('aria-label', 'Notifications');
+        return;
+      }
+      if (countEl) countEl.textContent = count > NOTIF_MAX ? `${NOTIF_MAX}+` : String(count);
+      btn.setAttribute('aria-label', `Notifications (${count > NOTIF_MAX ? NOTIF_MAX + '+' : count})`);
+    }
+
+    // Selalu tampilkan tombol notif sejak awal, walau pengecekan update dilewati
+    // (mis. saat halaman login / gate aktif).
+    renderNotifBadge();
+
+    async function fetchNpmLatestVersion(packageName) {
+      const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+      if (!res.ok) return null;
+      const remote = await res.json();
+      // npm: "version"; juga tangani "dist-tags.latest" bila perlu.
+      return remote && remote.version ? remote.version : (remote && remote['dist-tags'] && remote['dist-tags'].latest) || null;
+    }
+
+    // Pengecekan lewat server (hindari CSP & nama paket ganda).
+    async function fetchServerUpdateCheck() {
+      try {
+        const data = await requestJson('/api/update-check');
+        if (data && data.ok && data.latest) {
+          return { latest: data.latest, current: data.current || null, package: data.package || UPDATE_NPM_PACKAGE };
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function parseSemver(value) {
+      const parts = String(value || '').trim().replace(/^v/i, '').split(/[.\-+]/).map((p) => parseInt(p, 10));
+      return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+    }
+
+    function isVersionOlder(current, latest) {
+      const a = parseSemver(current);
+      const b = parseSemver(latest);
+      for (let i = 0; i < 3; i++) {
+        if (a[i] < b[i]) return true;
+        if (a[i] > b[i]) return false;
+      }
+      return false;
+    }
+
+    async function currentVersion() {
+      try {
+        const data = await requestJson('/api/version');
+        return data && data.version ? data.version : null;
+      } catch (_) { return null; }
+    }
+
+    async function checkForUpdate() {
+      try {
+        const fromServer = await fetchServerUpdateCheck();
+        const current = fromServer ? fromServer.current : await currentVersion();
+        const latest = fromServer
+          ? fromServer.latest
+          : (await fetchNpmLatestVersion(UPDATE_NPM_PACKAGE)) || (await fetchNpmLatestVersion('vyssh'));
+        const updateAvailable = Boolean(current && latest && isVersionOlder(current, latest));
+        notifications = updateAvailable ? [{ type: 'update', current, latest, package: fromServer ? fromServer.package : UPDATE_NPM_PACKAGE }] : [];
+        // Simpan untuk halaman changelog
+        try {
+          localStorage.setItem('vyssh_update_latest', updateAvailable ? latest : '');
+          localStorage.setItem('vyssh_update_current', current || '');
+          localStorage.setItem('vyssh_update_package', fromServer ? fromServer.package : UPDATE_NPM_PACKAGE);
+        } catch (_) {}
+        renderNotifBadge();
+      } catch (_) { notifications = []; renderNotifBadge(); }
     }
 
     async function bootstrapStatus() {
@@ -2119,6 +2203,222 @@
       }
     }
 
+    function setEnvMsg(text, type) {
+      const el = $('envMsg');
+      if (!el) return;
+      el.textContent = text || '';
+      el.style.color = type === 'error' ? '#fda4c4' : type === 'success' ? '#4ade80' : '';
+    }
+
+    function escEnv(v) { return esc(String(v == null ? '' : v)); }
+
+    function renderEnvList(list) {
+      const container = $('envList');
+      if (!container) return;
+      const items = Array.isArray(list) ? list : [];
+      if (!items.length) { container.innerHTML = '<tr><td colspan="4"><div class="muted">No env yet.</div></td></tr>'; return; }
+      container.innerHTML = items.map((item) => {
+        const isSecret = item.type === 'secret';
+        const masked = '•••';
+        const valueCell = isSecret
+          ? `<span class="env-masked">${masked}</span>`
+          : `<span class="env-value-inner"><span class="env-value-text">${masked}</span><button class="btn btn-sm env-eye" type="button" data-env-eye="${escEnv(item.key)}" data-env-value="${escEnv(item.value)}" data-shown="false" aria-label="Show value"><i class="fa-solid fa-eye"></i></button></span>`;
+        return `
+        <tr class="env-row" data-env-key="${escEnv(item.key)}">
+          <td class="env-key">${escEnv(item.key)}</td>
+          <td class="env-value">${valueCell}</td>
+          <td class="env-type"><span class="env-badge env-badge-${isSecret ? 'secret' : 'config'}">${isSecret ? 'secret' : 'config'}</span></td>
+          <td class="env-actions"><div class="env-actions-inner">
+            <button class="btn btn-sm" type="button" data-env-edit="${escEnv(item.key)}"><i class="fa-solid fa-pen"></i></button>
+            <button class="btn btn-sm btn-danger" type="button" data-env-del="${escEnv(item.key)}"><i class="fa-solid fa-trash"></i></button>
+          </div></td>
+        </tr>`;
+      }).join('');
+      container.querySelectorAll('[data-env-eye]').forEach((btn) => {
+        btn.onclick = () => {
+          const shown = btn.dataset.shown === 'true';
+          const val = shown ? '•••' : (btn.dataset.envValue || '');
+          const text = btn.parentElement.querySelector('.env-value-text');
+          if (text) text.textContent = val;
+          btn.dataset.shown = shown ? 'false' : 'true';
+          btn.setAttribute('aria-label', shown ? 'Show value' : 'Hide value');
+          const icon = btn.querySelector('i');
+          if (icon) icon.className = shown ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash';
+        };
+      });
+      container.querySelectorAll('[data-env-edit]').forEach((btn) => { btn.onclick = () => editEnv(btn.getAttribute('data-env-edit')); });
+      container.querySelectorAll('[data-env-del]').forEach((btn) => { btn.onclick = () => deleteEnv(btn.getAttribute('data-env-del')); });
+    }
+
+    async function loadEnv() {
+      try {
+        const data = await requestJson('/api/env');
+        if (!data.ok) throw new Error(data.message || 'Failed to load env');
+        renderEnvList(data.list || []);
+      } catch (e) { setEnvMsg(e.message, 'error'); }
+    }
+
+    async function addEnv() {
+      const result = await notify({
+        icon: 'question',
+        title: 'Add env',
+        html: `<input id="swalEnvKey" class="swal2-input" placeholder="KEY" autocomplete="off" spellcheck="false">
+               <input id="swalEnvValue" class="swal2-input" placeholder="value" autocomplete="off">
+               <label class="set-check set-full env-type-toggle"><input id="swalEnvType" type="checkbox"><span><strong>Secret key</strong></span></label>`,
+        showCancelButton: true,
+        confirmButtonText: 'Add',
+        cancelButtonText: 'Cancel',
+        focusConfirm: false,
+        preConfirm: () => {
+          const key = (document.getElementById('swalEnvKey').value || '').trim();
+          const value = document.getElementById('swalEnvValue').value || '';
+          const type = document.getElementById('swalEnvType').checked ? 'secret' : 'config';
+          if (!key) { Swal.showValidationMessage('Key wajib diisi.'); return false; }
+          return { key, value, type };
+        }
+      });
+      if (!result.isConfirmed || !result.value) return;
+      try {
+        const data = await requestJson('/api/env', jsonPost(result.value));
+        if (!data.ok) throw new Error(data.message || 'Failed to save env');
+        renderEnvList(data.list || []);
+        await notify({ icon: 'success', title: 'Env added', timer: 1400, showConfirmButton: false });
+        setEnvMsg('', 'success');
+      } catch (e) { setEnvMsg(e.message, 'error'); await notifyError('Failed to add env', e.message); }
+    }
+
+    async function editEnv(key) {
+      let current = '';
+      let currentType = 'config';
+      try { const d = await requestJson('/api/env'); const item = (d.list || []).find((e) => e.key === key); current = item ? item.value : ''; currentType = item && item.type === 'secret' ? 'secret' : 'config'; } catch (_) {}
+      const result = await notify({
+        icon: 'question',
+        title: 'Edit env',
+        html: `<input id="swalEnvKey" class="swal2-input" placeholder="KEY" autocomplete="off" spellcheck="false" value="${escEnv(key)}" readonly>
+               <input id="swalEnvValue" class="swal2-input" placeholder="value" autocomplete="off" value="${escEnv(current)}">
+               <label class="set-check set-full env-type-toggle"><input id="swalEnvType" type="checkbox"${currentType === 'secret' ? ' checked' : ''}><span><strong>Secret key</strong></span></label>`,
+        showCancelButton: true,
+        confirmButtonText: 'Save',
+        cancelButtonText: 'Cancel',
+        focusConfirm: false,
+        preConfirm: () => ({ key, value: document.getElementById('swalEnvValue').value || '', type: document.getElementById('swalEnvType').checked ? 'secret' : 'config' })
+      });
+      if (!result.isConfirmed || !result.value) return;
+      try {
+        const data = await requestJson('/api/env', jsonPost(result.value));
+        if (!data.ok) throw new Error(data.message || 'Failed to save env');
+        renderEnvList(data.list || []);
+        await notify({ icon: 'success', title: 'Env updated', timer: 1400, showConfirmButton: false });
+      } catch (e) { setEnvMsg(e.message, 'error'); await notifyError('Failed to update env', e.message); }
+    }
+
+    async function deleteEnv(key) {
+      const result = await notify({ icon: 'warning', title: 'Delete env?', showCancelButton: true, confirmButtonText: 'Delete', confirmButtonColor: '#e11d48' });
+      if (!result.isConfirmed) return;
+      try {
+        const data = await requestJson('/api/env', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
+        if (!data.ok) throw new Error(data.message || 'Failed to delete env');
+        renderEnvList(data.list || []);
+        await notify({ icon: 'success', title: 'Env deleted', timer: 1200, showConfirmButton: false });
+      } catch (e) { setEnvMsg(e.message, 'error'); await notifyError('Failed to delete env', e.message); }
+    }
+
+    async function importEnv() {
+      const result = await notify({
+        icon: 'question',
+        title: 'Import env',
+        html: `<textarea id="swalEnvPaste" class="swal2-textarea" placeholder="Paste .env content" spellcheck="false" style="min-height:120px"></textarea>
+               <input id="swalEnvFile" type="file" accept=".env,.txt,.json,text/plain,application/json" class="swal2-file">`,
+        showCancelButton: true,
+        confirmButtonText: 'Import',
+        cancelButtonText: 'Cancel',
+        focusConfirm: false,
+        preConfirm: async () => {
+          let text = (document.getElementById('swalEnvPaste').value || '').trim();
+          const file = document.getElementById('swalEnvFile').files && document.getElementById('swalEnvFile').files[0];
+          if (file) { try { text = (await file.text()).trim(); } catch (_) {} }
+          if (!text) { Swal.showValidationMessage('Paste .env content or choose a file.'); return false; }
+          return { content: text };
+        }
+      });
+      if (!result.isConfirmed || !result.value) return;
+      try {
+        const data = await requestJson('/api/env/import', jsonPost(result.value));
+        if (!data.ok) throw new Error(data.message || 'Failed to import env');
+        renderEnvList(data.list || []);
+        await notify({ icon: 'success', title: 'Env imported', timer: 1400, showConfirmButton: false });
+      } catch (e) { setEnvMsg(e.message, 'error'); await notifyError('Failed to import env', e.message); }
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll('.tab').forEach((item) => { item.classList.remove('active'); item.removeAttribute('aria-current'); });
+      document.querySelectorAll('.panel').forEach((panel) => panel.classList.remove('active'));
+      const btn = document.querySelector(`.tab[data-tab="${tab}"]`);
+      if (btn) { btn.classList.add('active'); btn.setAttribute('aria-current', 'page'); }
+      const panel = $('panel-' + tab);
+      if (panel) panel.classList.add('active');
+      window.scrollTo(0, 0);
+      if (tab === 'env') loadEnv();
+    }
+
+    const APP_PASSWORD_KEY = 'vyssh_app_password';
+    const APP_PASSWORD_GATE_KEY = 'vyssh_app_password_gate';
+    const APP_PASSWORD_LAST_KEY = 'vyssh_app_password_last';
+    const APP_PASSWORD_UNLOCKED_KEY = 'vyssh_app_password_unlocked';
+    const APP_PASSWORD_WINDOW_MS = 24 * 60 * 60 * 1000;
+    const APP_PASSWORD_DEFAULT = '123456';
+
+    function appPassword() { return localStorage.getItem(APP_PASSWORD_KEY) || APP_PASSWORD_DEFAULT; }
+    function appPasswordGateEnabled() { return localStorage.getItem(APP_PASSWORD_GATE_KEY) === '1'; }
+
+    function initAppPasswordGate() {
+      const gate = $('appPasswordGate');
+      if (gate) gate.checked = appPasswordGateEnabled();
+      const pw = $('appPasswordInput');
+      if (pw) pw.value = appPassword();
+    }
+
+    async function applyAppSecurity() {
+      const button = $('applyAppSecurityBtn');
+      setBusy(button, true, 'Saving...');
+      try {
+        // Simpan password aplikasi (login page, bukan sweetalert)
+        const gate = $('appPasswordGate');
+        const gateOn = gate ? gate.checked : false;
+        const pwEl = $('appPasswordInput');
+        const pwValue = pwEl ? pwEl.value.trim() : '';
+        try {
+          localStorage.setItem(APP_PASSWORD_GATE_KEY, gateOn ? '1' : '0');
+          if (gateOn) localStorage.setItem(APP_PASSWORD_KEY, pwValue || APP_PASSWORD_DEFAULT);
+          localStorage.removeItem(APP_PASSWORD_UNLOCKED_KEY);
+          // paksa login lagi setelah Apply + reload
+          try { sessionStorage.removeItem('vyssh_app_password_session'); } catch (_) {}
+        } catch (_) {}
+
+        await notify({ icon: 'success', title: 'Applied', timer: 1400, showConfirmButton: false });
+        location.reload();
+      } catch (e) {
+        await notifyError('Apply failed', e && e.message ? e.message : 'Failed to save');
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    // Require-login (app password gate) -> halaman login.
+    // Setiap restart / membuka web diminta login lagi.
+    // Return true kalau sedang diarahkan ke halaman login (locked).
+    function requireAppPasswordIfDue() {
+      if (!appPasswordGateEnabled()) return false;
+      const password = appPassword();
+      if (!password) return false;
+      if (/\/login\.html$/.test(location.pathname)) return false;
+      // Sudah login di session (tab) ini, dan ini restart/reload yang sama?
+      try { if (sessionStorage.getItem('vyssh_app_password_session') === '1') return false; } catch (_) {}
+      // Arahkan ke halaman login terpisah, dan jangan buka SSH/API dulu.
+      location.replace('/login.html');
+      return true;
+    }
+
     async function resetSetup() {
       const result = await notify({ icon: 'warning', title: 'Reset setup?', text: 'All connection settings will be cleared.', showCancelButton: true, confirmButtonText: 'Reset', confirmButtonColor: '#e11d48' });
       if (!result.isConfirmed) return;
@@ -2128,7 +2428,7 @@
       try {
         const data = await requestJson('/api/settings/reset', { method: 'POST' });
         if (!data.ok) throw new Error(data.message || 'Reset failed');
-        ['setHost', 'setPort', 'setUser', 'setPass', 'setKeyPath', 'setAppPort', 'setApiKey', 'setNgrokToken'].forEach((id) => { $(id).value = ''; });
+        ['setHost', 'setPort', 'setUser', 'setPass', 'setKeyPath', 'setAppPort', 'setNgrokToken'].forEach((id) => { $(id).value = ''; });
         ngrokTokenSaved = false;
         $('setNgrokToken').placeholder = 'Enter Ngrok authtoken';
         $('setNoAuth').checked = false;
@@ -2145,7 +2445,7 @@
     }
 
     $('saveSettingsBtn').onclick = saveSettings;
-    $('reloadSettingsBtn').onclick = loadSettings;
+    // tombol Reload dihapus
     $('testConnBtn').onclick = testSshConnection;
     $('resetSettingsBtn').onclick = resetSetup;
     $('projectNgrokBtn').onclick = toggleProjectNgrok;
@@ -2160,11 +2460,22 @@
       };
     });
     $('setNoAuth').onchange = syncNoAuthUi;
-
-    bootstrapStatus();
-    loadSystem();
-    setInterval(loadStatus, 5000);
-    setInterval(loadSystem, 10000);
-    loadTerminalSessions()
-      .then(() => connectTerminal(false))
-      .catch((error) => setTermStatus(error.message || 'Failed to load terminal session', '#ef4444'));
+    if ($('appPasswordGate')) $('appPasswordGate').onchange = () => {}; // disimpan via tombol Apply
+    if ($('applyAppSecurityBtn')) $('applyAppSecurityBtn').onclick = applyAppSecurity;
+    initAppPasswordGate();
+    const authLocked = requireAppPasswordIfDue();
+    if ($('addEnvBtn')) $('addEnvBtn').onclick = () => { switchTab('env'); };
+    if ($('termPortsBtn')) $('termPortsBtn').onclick = () => { switchTab('ports'); };
+    if ($('envAddBtn')) $('envAddBtn').onclick = addEnv;
+    if ($('envImportBtn')) $('envImportBtn').onclick = importEnv;
+    // Login lebih dulu; jangan buka SSH configuration / API sebelum login.
+    if (!authLocked) {
+      bootstrapStatus();
+      checkForUpdate();
+      loadSystem();
+      setInterval(loadStatus, 5000);
+      setInterval(loadSystem, 10000);
+      loadTerminalSessions()
+        .then(() => connectTerminal(false))
+        .catch((error) => setTermStatus(error.message || 'Failed to load terminal session', '#ef4444'));
+    }

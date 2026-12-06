@@ -66,14 +66,19 @@
       background:var(--surface);border-right:1px solid var(--border);overflow-y:auto;
     }
     .logo{width:44px;height:44px;flex-shrink:0;display:grid;place-items:center;border-radius:var(--radius);background:var(--accent-soft);color:var(--accent);font-size:20px}
-    .nav-menu{display:flex;flex-direction:column;gap:8px;width:100%}
+    /* Nav tidak full width; menyesuaikan isi */
+    .nav-menu{display:flex;flex-direction:column;gap:8px;width:fit-content;max-width:100%;margin-inline:auto;align-items:stretch}
     .tab{
-      appearance:none;width:100%;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
-      border:0;border-radius:var(--radius);background:transparent;color:var(--faint);font:600 11px var(--font);cursor:pointer;transition:background .18s,color .18s;
+      appearance:none;width:52px;height:52px;min-width:52px;min-height:52px;align-self:auto;aspect-ratio:1/1;box-sizing:border-box;padding:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+      border:0;border-radius:var(--radius);background:transparent;color:var(--faint);font:600 11px var(--font);cursor:pointer;
+      transition:background .18s ease,color .18s ease,box-shadow .18s ease;box-sizing:border-box;
     }
     .tab i{font-size:18px}
+    /* Hover nav/sidebar rapi: kotak penuh seragam, tanpa pergeseran layout */
     .tab:hover{color:var(--text);background:var(--surface-3)}
+    .tab:focus-visible{outline:2px solid var(--accent-line);outline-offset:2px}
     .tab.active{color:var(--accent-text);background:var(--accent-soft)}
+    .tab.active:hover{color:var(--accent-text);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-line)}
     .sidebar-bottom{margin-top:auto;padding-bottom:6px}
     .dot-ind{width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 4px rgba(250,67,132,.14)}
 
@@ -87,6 +92,12 @@
     .page-brand h1{font-size:22px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
     .page-brand p{font-size:12px;color:var(--muted);margin-top:2px}
     .topbar-right{display:flex;align-items:center;gap:10px;flex-shrink:0;min-width:0}
+    /* Tombol notifikasi + badge hitungan (maks 10+) */
+    .notif-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:11px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);cursor:pointer;text-decoration:none}
+    .notif-btn[hidden]{display:none}
+    .notif-btn:hover{background:var(--surface-3)}
+    .notif-count{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;line-height:17px;text-align:center;box-shadow:0 0 0 2px var(--surface)}
+    .notif-count:empty{display:none}
     .donate-btn{
       display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:0 14px;
       border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2);color:var(--text);
@@ -143,7 +154,8 @@
     .input::placeholder{color:var(--faint)}
     .input:focus{outline:none;border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-soft);background:var(--surface)}
     .input:disabled{opacity:.6;cursor:not-allowed;background:var(--surface-2)}
-    textarea.input{resize:vertical;font-family:var(--mono);font-size:12.5px;line-height:1.7;padding:12px 14px}
+    textarea.input{resize:none;font-family:var(--mono);font-size:12.5px;line-height:1.7;padding:12px 14px}
+    textarea{resize:none!important}
 
     .card{
       background:var(--surface);
@@ -173,6 +185,10 @@
     .term-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;min-width:0}
     .term-state{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px;color:var(--muted)}
     .term-state .dot{color:var(--faint)}
+    /* Titik status disembunyikan di terminal toolbar & Settings */
+    #termDot, #settingsDot { display: none !important; }
+    /* Label status di Settings (pil kosong) dihilangkan */
+    #panel-settings .settings-state { display: none !important; }
     .term-state span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .terminal-card .card-head .toolbar{flex:1;justify-content:flex-end}
     .terminal-card .card-head .toolbar>.btn{width:40px;height:40px;flex:0 0 40px;min-width:40px;padding:0;justify-content:center}
@@ -240,6 +256,7 @@
     .metric-sub{margin-top:12px;font-size:12px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
     .disk-row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 10px}
     .disk-row span:last-child{color:var(--text)}
+    .disk-row-root{justify-content:flex-start!important;gap:10px}
 
     .pathbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
     .pathbar .input{flex:1 1 240px;width:auto;font-family:var(--mono);font-size:13px}
@@ -263,6 +280,9 @@
     .fm-actionbar-info span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .fm-actionbar-info i{color:var(--accent)}
     .actions{display:flex;flex-wrap:wrap;gap:10px}
+/* File manager: actions flex, teks di bawah icon */
+.fm-actionbar .actions{display:flex;flex-wrap:wrap;gap:8px}
+.fm-actionbar .actions .btn{flex:1 1 0;min-width:76px;height:58px;min-height:58px;flex-direction:column;justify-content:center;gap:6px;padding:10px 8px;box-sizing:border-box}
 
     .ports-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:var(--gap)}
     .ports-summary{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;min-width:0;flex:1 1 260px}
@@ -522,7 +542,7 @@
 
     @media (max-width:1280px){
       :root{--rail:76px}
-      .tab{min-height:60px}
+      .tab{min-height:52px}
     }
     @media (max-width:1100px){
       :root{--page-x:20px}
@@ -542,8 +562,14 @@
         border-right:0;border-top:1px solid var(--border);overflow:visible;
       }
       .logo,.sidebar-bottom{display:none}
-      .nav-menu{flex-direction:row;gap:4px;height:100%}
-      .tab{flex:1;min-height:0;height:100%;gap:4px}
+      /* Mobile: nav bottom full width, tombolnya juga penuh */
+      .sidebar{
+        left:0;right:0;transform:none;
+        width:100%;max-width:100%;
+        border-right:0;border-top:1px solid var(--border);border-radius:14px 14px 0 0;
+      }
+      .nav-menu{flex-direction:row;gap:4px;height:100%;width:100%;max-width:100%;margin-inline:0}
+      .tab{flex:1 1 0;min-width:0;width:auto;min-height:0;height:100%;gap:4px;aspect-ratio:auto}
       .topbar{padding:calc(12px + var(--safe-t)) calc(var(--page-x) + var(--safe-r)) 12px calc(var(--page-x) + var(--safe-l))}
       .page-brand h1{font-size:19px}
       .main{padding:14px calc(var(--page-x) + var(--safe-r)) calc(var(--nav-h) + var(--safe-b) + 20px) calc(var(--page-x) + var(--safe-l))}
@@ -574,7 +600,8 @@
       .fm-item{padding:11px 6px 10px}
 
       .fm-actionbar{bottom:calc(var(--nav-h) + var(--safe-b) + 10px);flex-direction:column;align-items:stretch}
-      .fm-actionbar .actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+      .fm-actionbar .actions{display:flex;flex-wrap:wrap;gap:8px}
+      .fm-actionbar .actions .btn{flex:1 1 0;min-width:76px;height:58px;min-height:58px;flex-direction:column;justify-content:center;gap:6px;padding:10px 8px;box-sizing:border-box}
       .fm-actionbar .btn{min-height:42px;padding:0 8px;font-size:11px}
 
       .ports-head{flex-direction:column;align-items:stretch;gap:10px}
@@ -632,7 +659,7 @@
       .terminal-card .card-head .toolbar .btn{flex:0 0 40px}
       .btn-collapse span{display:none}
       .btn-collapse{min-width:40px;padding:0 12px}
-      .fm-actionbar .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+      /* fm-actionbar .actions sekarang flex, bukan grid */
       .ports-toolbar-actions{grid-template-columns:minmax(0,1fr)}
       .ports-toolbar-actions .btn{flex:0 0 auto}
       .logs-actions{grid-template-columns:minmax(0,1fr)}
@@ -705,7 +732,13 @@
       user-select: none;
     }
     .tab { min-width: 0; }
-    .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .tab span { max-width: 100%; overflow: visible; text-overflow: clip; white-space: nowrap; overflow-wrap: normal; word-break: normal; font-size: 9px; line-height: 1.1; }
+    .tab { overflow: visible; }
+    /* Nav Settings: ikon + label Settings, teks tidak terpotong */
+    .nav-menu .tab[data-tab="settings"]::before,
+    .nav-menu .tab[data-tab="settings"]::after { content: none; }
+    /* Pesan status di bar Settings dipindahkan ke SweetAlert; tidak tampilkan teks di sini */
+    #panel-settings .settings-msg { display: none; }
     .input, .desktop-field input { min-width: 0; }
     .modal-card { min-width: 0; }
     .modal-body pre, .md-preview pre { max-width: 100%; }
@@ -903,12 +936,14 @@
       display:flex;
       flex:1 1 0;
       min-width:0;
-      min-height:42px;
+      height:44px;
+      min-height:44px;
       align-items:center;
       justify-content:center;
       gap:8px;
-      padding:0 14px;
+      padding:0 16px;
       white-space:nowrap;
+      box-sizing:border-box;
     }
     .fm-toolbar .btn .btn-label{
       display:inline !important;
@@ -923,11 +958,145 @@
       .fm-toolbar .btn{
         flex:1 1 0;
         min-width:0;
+        height:44px;
         min-height:44px;
-        padding:0 10px;
-        gap:7px;
+        padding:0 12px;
+        gap:8px;
       }
       .fm-toolbar .btn .btn-label{display:inline !important}
+    }
+
+    .ports-toolbar-actions{gap:12px;align-items:center}
+    .ports-toolbar-actions .btn{gap:0.5em;padding:0 1em;min-height:42px;min-width:fit-content;line-height:1;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;font-size:13.5px}
+    .ports-toolbar-actions .btn i{margin:0 0.15em;flex:0 0 auto;font-size:1em;line-height:1;vertical-align:middle}
+    .ports-toolbar-actions .btn span{margin-left:0.15em}
+    #refreshPortsBtn,#addPortBtn{gap:0.5em;padding:0 1.1em;min-width:fit-content;font-size:13.5px}
+    #refreshPortsBtn i,#addPortBtn i{margin-right:0.25em;font-size:1em}
+    #addPortBtn{min-width:fit-content}
+
+    .port-progress{max-width:360px;margin:4px auto 0;text-align:center}
+    .port-progress-track{height:8px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;border:1px solid var(--border-strong,#383843)}
+    .port-progress-fill{height:100%;width:35%;border-radius:99px;background:linear-gradient(90deg,var(--accent-strong,#b8b8b8),var(--accent,#e5e5e5));animation:portProgress 1.1s ease-in-out infinite}
+    .port-progress-label{margin-top:10px;font-size:12.5px;color:var(--muted,#9d9daa)}
+    @keyframes portProgress{0%{margin-left:-35%;width:35%}50%{margin-left:35%;width:55%}100%{margin-left:100%;width:35%}}
+
+  
+@media(max-width:640px){
+}
+@media(max-width:380px){
+}
+@media(max-width:640px){
+}
+@media(max-width:380px){
+}
+
+    .env-table-scroll{width:100%;overflow-x:auto;border:1px solid var(--border,#383843);border-radius:12px}
+    .env-table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;text-align:left;resize:none;min-width:480px}
+    .env-table thead th{padding:11px 14px;background:rgba(255,255,255,.035);border-bottom:1px solid var(--border);color:var(--faint);font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+    .env-table thead th:first-child{width:29%}
+    .env-table thead th:last-child{width:112px}
+    .env-table tbody td{padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.055);vertical-align:middle;overflow-wrap:anywhere}
+    .env-table tbody tr:last-child td{border-bottom:0}
+    .env-table .env-actions{vertical-align:middle}
+    .env-table .env-actions-inner{display:flex;justify-content:flex-end;gap:6px;align-items:center}
+    .env-table td.env-value{vertical-align:middle}
+    .env-table td.env-value .env-value-inner{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .env-table .env-value-text{flex:1;min-width:0;overflow-wrap:anywhere}
+    .env-table .env-masked{letter-spacing:.15em}
+    .env-table .env-eye{min-height:30px;padding:0 9px;flex:0 0 auto}
+    .env-table .btn{min-height:32px;padding:0 9px}
+    .swal2-popup{background:#19191e!important;color:#f4f4f6!important;border:1px solid #383843!important;border-radius:15px!important;box-shadow:0 24px 80px rgba(0,0,0,.55)!important;padding:1.4em!important;box-sizing:border-box!important;max-width:min(94vw,520px)!important;max-height:90dvh!important;overflow:auto!important;margin:auto!important}
+    .swal2-popup.swal2-modal{width:min(94vw,520px)!important}
+    .swal2-popup .swal2-success-ring{box-sizing:content-box!important}
+    .swal2-popup .swal2-html-container{max-height:55dvh!important;overflow:auto!important;overflow-wrap:anywhere!important;word-break:break-word!important;text-align:left!important}
+    .swal2-popup .swal2-actions{width:100%!important;justify-content:center!important}
+    .swal2-popup .swal2-input,.swal2-popup .swal2-textarea,.swal2-popup .swal2-select,.swal2-popup .swal2-file{width:100%!important;max-width:100%!important;margin:.5em 0!important}
+    .swal2-popup .swal2-textarea{resize:none!important;min-height:110px!important;line-height:1.6!important}
+    .swal2-popup .swal2-title{color:#f4f4f6!important;font-size:19px!important;margin:0 0 .4em!important}
+    .swal2-popup .swal2-html-container{color:#c4c4cc!important;font-size:14px!important;line-height:1.55!important;margin:.4em 0 0!important;overflow-wrap:anywhere!important}
+    .swal2-popup .swal2-actions{gap:10px!important;margin-top:1.2em!important;flex-wrap:wrap!important}
+    .swal2-popup .swal2-styled.swal2-confirm{background:linear-gradient(135deg,#b8b8b8,#e5e5e5)!important;color:#08080a!important;border:0!important;border-radius:9px!important;box-shadow:0 4px 14px rgba(255,255,255,.12)!important;font-weight:700!important;min-height:42px!important;padding:0 18px!important}
+    .swal2-popup .swal2-styled.swal2-confirm:hover{filter:brightness(1.05)!important}
+    .swal2-popup .swal2-styled.swal2-cancel{background:rgba(255,255,255,.05)!important;color:#f4f4f6!important;border:1px solid #383843!important;border-radius:9px!important;min-height:42px!important;padding:0 18px!important}
+    .swal2-popup .swal2-styled.swal2-cancel:hover{background:rgba(255,255,255,.1)!important}
+    .swal2-popup .swal2-styled.swal2-deny{background:#dc2626!important;color:#fff!important;border-radius:9px!important;min-height:42px!important}
+    .swal2-popup .swal2-input,.swal2-popup .swal2-textarea,.swal2-popup .swal2-select,.swal2-popup .swal2-file{background:#0f1117!important;color:#f4f4f6!important;border:1px solid #383843!important;border-radius:9px!important;box-shadow:none!important;margin:.4em auto!important}
+    .swal2-popup .swal2-input:focus,.swal2-popup .swal2-textarea:focus{border-color:#b8b8b8!important;box-shadow:0 0 0 3px rgba(255,255,255,.08)!important;outline:none!important}
+    .swal2-popup .swal2-input::placeholder,.swal2-popup .swal2-textarea::placeholder{color:#6b6b78!important}
+    .swal2-popup .swal2-input-label,.swal2-popup .swal2-label{color:#c4c4cc!important}
+    .swal2-popup .swal2-validation-message{background:#2a1218!important;color:#fca5a5!important;border-radius:9px!important}
+    .swal2-popup .swal2-close{color:#9d9daa!important}
+    .swal2-popup .swal2-close:hover{color:#f4f4f6!important}
+    .swal2-popup .swal2-footer{color:#9d9daa!important;border-top:1px solid #2d2d36!important}
+    .swal2-popup .swal2-loader{border-color:#e5e5e5 transparent #e5e5e5 transparent!important}
+    .swal2-popup .swal2-icon{margin:1em auto!important}
+    .swal2-popup .swal2-icon.swal2-success{border-color:#a5dc86!important;overflow:visible!important}
+    .swal2-popup .swal2-icon.swal2-success .swal2-success-ring{border-color:rgba(165,220,134,.3)!important}
+    .swal2-popup .swal2-icon.swal2-success .swal2-success-fix{background:#19191e!important}
+    .swal2-popup .swal2-icon.swal2-success .swal2-success-line-tip,.swal2-popup .swal2-icon.swal2-success .swal2-success-line-long{background-color:#a5dc86!important;z-index:2!important}
+    .swal2-popup .swal2-icon.swal2-success .swal2-success-circular-line-left,.swal2-popup .swal2-icon.swal2-success .swal2-success-circular-line-right{background:#19191e!important}
+
+    .env-table{border-collapse:separate!important;border-spacing:0!important}
+    .env-table-scroll{border:1px solid var(--border,#383843)!important;border-radius:12px!important}
+    .env-table thead th,.env-table tbody td{border:0!important;border-right:1px solid rgba(255,255,255,.07)!important;border-bottom:1px solid rgba(255,255,255,.09)!important}
+    .env-table thead th:last-child,.env-table tbody td:last-child{border-right:0!important}
+    .env-table tbody tr:last-child td{border-bottom:0!important}
+    .env-table thead th{background:rgba(255,255,255,.05)!important}
+    .env-table .env-type{text-align:center}
+    .env-badge{display:inline-block;padding:3px 9px;border-radius:99px;font-size:10.5px;font-weight:700;letter-spacing:.03em;border:1px solid var(--border,#383843);color:var(--muted,#9d9daa);background:rgba(255,255,255,.04);white-space:nowrap}
+    .env-badge-secret{color:#fca5a5;background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.25)}
+    .env-badge-config{color:#93c5fd;background:rgba(59,130,246,.1);border-color:rgba(59,130,246,.25)}
+
+    /* SweetAlert2: semua subtitle rata tengah (bukan kiri) */
+    .swal2-popup .swal2-title,
+    .swal2-popup .swal2-html-container,
+    .swal2-popup .swal2-content,
+    .swal2-popup .swal2-html-container *{text-align:center!important}
+
+    /* ...kecuali pilihan "No Auth" di sweetalert konfigurasi SSH tetap kiri */
+    .swal2-popup .swal2-html-container label[for="setupSshNoAuth"],
+    .swal2-popup .swal2-html-container label[for="setupSshNoAuth"] *{text-align:left!important}
+
+    /* ...dan list session terminal: teks (session + deskripsi) rata kiri */
+    .swal2-popup.term-session-popup .term-session-list,
+    .swal2-popup.term-session-popup .term-session-hint,
+    .swal2-popup.term-session-popup .term-session-option,
+    .swal2-popup.term-session-popup .term-session-option-copy,
+    .swal2-popup.term-session-popup .term-session-option-copy strong,
+    .swal2-popup.term-session-popup .term-session-option-copy small,
+    .swal2-popup.term-session-popup .term-session-option-copy *{text-align:left!important}
+
+    /* ...dan placeholder/input Add Port rata kiri */
+    .swal2-popup #swalPortInput,
+    .swal2-popup #swalPortInput::placeholder{text-align:left!important}
+    /* ...dan placeholder Ngrok Authtoken (Add Port) rata kiri */
+    .swal2-popup #swalNgrokTokenInput,
+    .swal2-popup #swalNgrokTokenInput::placeholder{text-align:left!important}
+
+    /* ...dan placeholder field Add Env rata kiri + huruf kecil */
+    .swal2-popup #swalEnvKey,
+    .swal2-popup #swalEnvValue,
+    .swal2-popup #swalEnvKey::placeholder,
+    .swal2-popup #swalEnvValue::placeholder{text-align:left!important}
+    .swal2-popup #swalEnvKey::placeholder,
+    .swal2-popup #swalEnvValue::placeholder{text-transform:lowercase!important}
+
+    /* ...dan Import Env rata kiri + huruf kecil */
+    .swal2-popup #swalEnvPaste,
+    .swal2-popup #swalEnvFile,
+    .swal2-popup #swalEnvPaste::placeholder{text-align:left!important}
+    .swal2-popup #swalEnvPaste::placeholder{text-transform:lowercase!important}
+
+    /* Settings: tombol di bar Settings rata tengah */
+    #panel-settings .set-bar{justify-content:center}
+    #panel-settings .set-bar .set-bar-actions{margin-left:0;justify-content:center;flex:1 1 100%;width:100%}
+
+    /* Desktop: bar tombol Settings (save dll) tidak full width; menyesuaikan isi */
+    @media (min-width:721px){
+      #panel-settings .set-bar{
+        width:fit-content;max-width:100%;margin-inline:auto;justify-content:center;
+      }
+      #panel-settings .set-bar .set-bar-actions{flex:0 1 auto;width:auto}
     }
   </style>
 </head>
@@ -939,9 +1108,8 @@
 <button aria-current="page" class="tab active" data-tab="status" type="button"><i class="fa-solid fa-terminal"></i><span>Terminal</span></button>
 <button class="tab" data-tab="desktop" type="button"><i class="fa-solid fa-display"></i><span>Desktop</span></button>
 <button class="tab" data-tab="files" type="button"><i class="fa-solid fa-folder-tree"></i><span>Files</span></button>
-<button class="tab" data-tab="ports" type="button"><i class="fa-solid fa-network-wired"></i><span>Ports</span></button>
 <button class="tab" data-tab="logs" type="button"><i class="fa-solid fa-scroll"></i><span>Logs</span></button>
-<button class="tab" data-tab="settings" type="button"><i class="fa-solid fa-gear"></i><span>Settings</span></button>
+<button aria-label="Settings" class="tab" data-tab="settings" type="button"><i class="fa-solid fa-gear"></i><span>Settings</span></button>
 </nav>
 <div class="sidebar-bottom">
 <div class="dot-ind" id="sideDot" title="disconnected"></div>
@@ -954,8 +1122,9 @@
 <p>Remote access dashboard</p>
 </div>
 <div class="topbar-right">
+<a aria-label="Notifications" class="notif-btn" href="/changelog" id="notifBtn" title="Changelog"><i class="fa-solid fa-code-branch"></i><span class="notif-count" id="notifCount"></span></a>
 <a class="donate-btn" href="https://trakteer.id/farel_alfarez" rel="noopener noreferrer" target="_blank" title="Support the developer"><i class="fa-solid fa-hand-holding-heart"></i><span>Donate</span></a>
-<div class="status-chip" role="status"><span class="dot" id="heroDot" style="color:#fa4384"></span><span id="heroStatus">disconnected</span></div>
+<span id="heroDot" hidden></span><span id="heroStatus" hidden></span>
 </div>
 </header>
 <main class="main">
@@ -965,12 +1134,13 @@
 <div class="card-head">
 <div class="term-heading">
 <div class="card-title"><i class="fa-solid fa-terminal"></i> Terminal</div>
-<div class="term-state"><span class="dot" id="termDot"></span><span id="termStatus">SSH not connected</span></div>
+<div class="term-state"><span class="dot" id="termDot"></span><span id="termStatus" hidden></span></div>
 </div>
 <div class="toolbar">
-<button aria-label="Connect terminal" class="btn btn-sm btn-primary" id="termConnectBtn" title="Connect" type="button"><i class="fa-solid fa-link"></i></button>
+<button aria-label="Connect terminal" class="btn btn-sm btn-primary" id="termConnectBtn" title="Connect" type="button"><i class="fa-solid fa-plug"></i></button>
 <button aria-label="Choose terminal session" class="btn btn-sm term-session-trigger" id="termSessionsBtn" title="Manage terminal sessions" type="button"><i class="fa-solid fa-layer-group"></i></button>
 <button aria-label="Clear terminal" class="btn btn-sm" id="termClearBtn" title="Clear" type="button"><i class="fa-solid fa-eraser"></i></button>
+<button aria-label="Ports" class="btn btn-sm" id="termPortsBtn" title="Ports" type="button"><i class="fa-solid fa-network-wired"></i></button>
 </div>
 </div>
 <div class="terminal-body">
@@ -1034,8 +1204,8 @@
 <div class="desktop-state" data-state="idle" id="vncStatus" role="status"><span class="desktop-state-dot"></span><span id="vncStatusText">Not connected</span></div>
 </header>
 <div class="desktop-controls">
-<label class="desktop-field" for="vncPort">VNC Port<input autocomplete="off" id="vncPort" inputmode="numeric" max="65535" min="1" type="number" value="5901"/></label>
-<label class="desktop-field" for="vncPassword">VNC Password<input autocomplete="new-password" id="vncPassword" type="password" placeholder="Not stored"/></label>
+<label class="desktop-field" placeholder="VNC Port" for="vncPort">VNC Port<input autocomplete="off" id="vncPort" inputmode="numeric" max="65535" min="1" type="number" value="5901"/></label>
+<label class="desktop-field" placeholder="VNC Password" for="vncPassword">VNC Password<input autocomplete="new-password" id="vncPassword" type="password" placeholder="Not stored"/></label>
 <div class="desktop-actions">
 <button class="btn btn-primary" id="vncConnectBtn" type="button"><i class="fa-solid fa-plug"></i> Connect</button>
 <button class="btn" disabled id="vncDisconnectBtn" type="button"><i class="fa-solid fa-circle-stop"></i> Disconnect</button>
@@ -1146,6 +1316,29 @@
 </div>
 </div>
 </section>
+
+<section class="panel" id="panel-env">
+<div class="settings">
+<header class="settings-head">
+<div><h2>Environment variables</h2><p>Manage environment variables in a table.</p></div>
+</header>
+<div class="set-card set-wide">
+<div class="set-body">
+<div class="set-full env-table-scroll">
+<table class="env-table" aria-label="Environment variables">
+<thead><tr><th>Variable</th><th>Value</th><th>Type</th><th aria-label="Actions"></th></tr></thead>
+<tbody id="envList"><tr><td colspan="4"><div class="muted">No env yet.</div></td></tr></tbody>
+</table>
+</div>
+<div class="set-full" style="display:flex;gap:8px;flex-wrap:wrap">
+<button class="btn btn-primary btn-sm" id="envAddBtn" type="button"><i class="fa-solid fa-plus"></i> Add env</button>
+<button class="btn btn-sm" id="envImportBtn" type="button"><i class="fa-solid fa-file-import"></i> Import env</button>
+</div>
+<div class="settings-msg" id="envMsg" role="status" aria-live="polite"></div>
+</div>
+</div>
+</section>
+
 <section class="panel" id="panel-settings">
 <div class="settings">
 <header class="settings-head">
@@ -1153,7 +1346,7 @@
 <h2 id="settingsModalTitle">Settings</h2>
 <p>Configuration is stored in config.json and applied to the SSH connection right away.</p>
 </div>
-<div class="settings-state" role="status"><span class="dot" id="settingsDot" style="color:#fa4384"></span><span id="settingsConnText">Disconnected</span></div>
+<div class="settings-state" role="status"><span class="dot" id="settingsDot" style="color:#fa4384"></span><span id="settingsConnText" hidden></span></div>
 </header>
 <div class="settings-grid">
 <section class="set-card">
@@ -1185,7 +1378,7 @@
 <div class="set-field set-full">
 <label for="setPass">Password <small>optional</small></label>
 <div class="set-secret">
-<input autocomplete="new-password" class="input" id="setPass" placeholder="Leave empty when using token / no-auth" type="password"/>
+<input autocomplete="new-password" class="input" id="setPass" placeholder="your password" type="password"/>
 <button aria-label="Show" class="set-eye" data-toggle-secret="setPass" type="button"><i class="fa-regular fa-eye"></i></button>
 </div>
 </div>
@@ -1209,12 +1402,19 @@
 <label for="setAppPort">App Port <small>requires restart</small></label>
 <input class="input" id="setAppPort" inputmode="numeric" max="65535" min="1" placeholder="3000" type="number"/>
 </div>
-<div class="set-field">
-<label for="setApiKey">Admin API Key</label>
+<label class="set-check set-full app-security-toggle" for="appPasswordGate">
+<input id="appPasswordGate" type="checkbox"/>
+<span><strong>Require login</strong><small>Ask for access password on a login page every time the site is opened.</small></span>
+</label>
+<div class="set-field set-full" style="margin-top:10px">
+<label for="appPasswordInput">Login password <small>default 123456</small></label>
 <div class="set-secret">
-<input autocomplete="new-password" class="input" id="setApiKey" placeholder="Leave empty to disable" type="password"/>
-<button aria-label="Show" class="set-eye" data-toggle-secret="setApiKey" type="button"><i class="fa-regular fa-eye"></i></button>
+<input autocomplete="new-password" class="input" id="appPasswordInput" placeholder="Default 123456" type="password" value="123456"/>
+<button aria-label="Show" class="set-eye" data-toggle-secret="appPasswordInput" type="button"><i class="fa-regular fa-eye"></i></button>
 </div>
+</div>
+<div class="set-full" style="margin-top:10px">
+<button class="btn btn-primary btn-sm" id="applyAppSecurityBtn" type="button"><i class="fa-solid fa-check"></i> Apply</button>
 </div>
 </div>
 </section>
@@ -1225,7 +1425,7 @@
 </div>
 <div class="set-body">
 <div class="set-field set-full">
-<label for="setNgrokToken">Ngrok Authtoken · Dashboard lokal</label>
+<label for="setNgrokToken">Ngrok Authtoken</label>
 <div class="set-secret">
 <input autocomplete="new-password" class="input" id="setNgrokToken" placeholder="Enter Ngrok authtoken" type="password"/>
 <button aria-label="Show" class="set-eye" data-toggle-secret="setNgrokToken" type="button"><i class="fa-regular fa-eye"></i></button>
@@ -1243,15 +1443,17 @@
 <div><h3>Reset setup</h3><p>This action cannot be undone.</p></div>
 </div>
 <div class="set-row">
-<p>Clears every connection setting, including host, credentials, API key, and Ngrok token.</p>
+<p>Clear all settings</p>
 <button class="btn btn-sm btn-danger" id="resetSettingsBtn" type="button"><i class="fa-solid fa-trash"></i> Reset</button>
 </div>
 </section>
+
 </div>
 <div class="set-bar">
 <div class="settings-msg" id="settingsMsg" role="status" aria-live="polite"></div>
 <div class="set-bar-actions">
-<button class="btn btn-sm" id="reloadSettingsBtn" type="button"><i class="fa-solid fa-rotate"></i> Reload</button>
+<button class="btn btn-sm" id="addEnvBtn" type="button"><i class="fa-solid fa-list"></i> Add env</button>
+<!-- tombol Reload dihapus -->
 <button class="btn btn-sm" id="testConnBtn" type="button"><i class="fa-solid fa-plug"></i> Test connection</button>
 <button class="btn btn-primary btn-sm" id="saveSettingsBtn" type="button"><i class="fa-solid fa-floppy-disk"></i> Save &amp; reconnect</button>
 </div>
@@ -1326,6 +1528,8 @@
     }
   })();
 </script>
+
+
 </body>
 
 </html>

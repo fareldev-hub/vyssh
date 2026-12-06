@@ -58,129 +58,6 @@ const LEVEL_COLORS = [C.ok, C.yellow, C.red];
 
 const GRADIENT_START = [192, 192, 192];    
 const GRADIENT_END = [128, 128, 128];     
-const LOGO_TOP = [192, 192, 192];         
-const LOGO_BOTTOM = [128, 128, 128];      
-
-const LOGO_W = 22;
-const LOGO_H = 28;
-const LOGO_T = 7;
-const LOGO_GAP = 4;
-const LOGO_EDGE = 2;
-const LOGO_RADIUS = 5;
-
-function glyphFilled(ch, x, y) {
-  const half = LOGO_W / 2;
-  const mid = Math.floor(LOGO_H / 2);
-  const T = LOGO_T;
-  if (ch === "H") {
-    return x < T || x >= LOGO_W - T || (y >= mid - 3 && y < mid + 4);
-  }
-  if (ch === "S") {
-    const top = y < T;
-    const bottom = y >= LOGO_H - T;
-    const center = y >= mid - 3 && y < mid + 4;
-    const left = x < T && y < mid + 4;
-    const right = x >= LOGO_W - T && y >= mid - 3;
-    return top || bottom || center || left || right;
-  }
-  const sw = T + 1;
-  const p = ch === "Y" ? Math.min(1, y / mid) : y / (LOGO_H - 1);
-  const lx = Math.round(p * (half - sw / 2));
-  return (x >= lx && x < lx + sw) || (x >= LOGO_W - lx - sw && x < LOGO_W - lx);
-}
-
-function roundedOut(x, y) {
-  const r = LOGO_RADIUS;
-  const cx = x < r ? r : x >= LOGO_W - r ? LOGO_W - 1 - r : null;
-  const cy = y < r ? r : y >= LOGO_H - r ? LOGO_H - 1 - r : null;
-  if (cx === null || cy === null) return false;
-  const dx = x - cx;
-  const dy = y - cy;
-  return dx * dx + dy * dy > r * r;
-}
-
-function buildLogoRaw() {
-  const letters = ["V", "Y", "S", "S", "H"];
-  const totalW = letters.length * LOGO_W + (letters.length - 1) * LOGO_GAP;
-  const dots = Array.from({ length: LOGO_H }, () => new Array(totalW).fill(false));
-  const dirs = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1]
-  ];
-
-  letters.forEach((ch, i) => {
-    const ox = i * (LOGO_W + LOGO_GAP);
-    const filled = (x, y) => x >= 0 && y >= 0 && x < LOGO_W && y < LOGO_H && glyphFilled(ch, x, y) && !roundedOut(x, y);
-    for (let y = 0; y < LOGO_H; y++) {
-      for (let x = 0; x < LOGO_W; x++) {
-        if (!filled(x, y)) continue;
-        let edge = false;
-        for (let k = 1; k <= LOGO_EDGE && !edge; k++) {
-          for (const [dx, dy] of dirs) {
-            if (!filled(x + dx * k, y + dy * k)) {
-              edge = true;
-              break;
-            }
-          }
-        }
-        if (edge) dots[y][ox + x] = true;
-      }
-    }
-  });
-
-  const bitMap = [
-    [0x01, 0x08],
-    [0x02, 0x10],
-    [0x04, 0x20],
-    [0x40, 0x80]
-  ];
-  const charCols = Math.ceil(totalW / 2);
-  const charRows = Math.ceil(LOGO_H / 4);
-  const lines = [];
-  for (let cy = 0; cy < charRows; cy++) {
-    let s = "";
-    for (let cx = 0; cx < charCols; cx++) {
-      let code = 0;
-      for (let dy = 0; dy < 4; dy++) {
-        for (let dx = 0; dx < 2; dx++) {
-          const row = dots[cy * 4 + dy];
-          if (row && row[cx * 2 + dx]) code |= bitMap[dy][dx];
-        }
-      }
-      s += code === 0 ? " " : String.fromCharCode(0x2800 + code);
-    }
-    lines.push(s);
-  }
-  return lines;
-}
-
-const LOGO_RAW = buildLogoRaw();
-const LOGO_WIDTH = LOGO_RAW[0].length;
-
-function logoLines() {
-  const last = Math.max(LOGO_RAW.length - 1, 1);
-  return LOGO_RAW.map((line, i) => {
-    const t = i / last;
-    const r = Math.round(LOGO_TOP[0] + (LOGO_BOTTOM[0] - LOGO_TOP[0]) * t);
-    const g = Math.round(LOGO_TOP[1] + (LOGO_BOTTOM[1] - LOGO_TOP[1]) * t);
-    const b = Math.round(LOGO_TOP[2] + (LOGO_BOTTOM[2] - LOGO_TOP[2]) * t);
-    return fg(r, g, b)(line);
-  });
-}
-
-const ASCII_LOGO = [
-  " __   __  __   __  ____   ____   _   _ ",
-  " \\ \\ / /  \\ \\ / / / ___| / ___| | | | |",
-  "  \\ V /    \\ V /  \\___ \\ \\___ \\ | |_| |",
-  "   \\_/      \\_/    ___) | ___) | |  _  |",
-  "                  |____/ |____/  |_| |_|"
-];
-
-function asciiLogoLines() {
-  return ASCII_LOGO.map((line) => C.silver(line));
-}
 
 const COMMANDS = [
   { id: "start", name: "start", aliases: ["run", "monitor", "m"] },
@@ -1048,7 +925,6 @@ function buildInfoTables(state, cols) {
   const serverRows = [
     { label: "URL", value: state.url, paint: C.silver },
     { label: "OR", value: `localhost:${state.port}`, paint: C.silver },
-    { label: "PID", value: String(state.pid || "-") },
     { label: "Uptime", value: state.uptime },
     { label: "Mode", value: "Background" }
   ];
@@ -1091,34 +967,12 @@ function buildHeader(state, cols, level, cards) {
   const lines = [];
   const overall = overallStatus(cards);
 
-  if (level >= 1 && supportsUnicode()) {
-    for (const line of logoLines()) lines.push(center(line, cols));
-  }
-
-  if (level >= 2) {
-    lines.push("");
-    lines.push(
-      center(
-        bold(C.accent("VYSSH")) + C.muted("  ·  ") + C.text("SSH Dashboard & Management Console ") + C.muted(`v${pkg.version}`),
-        cols
-      )
-    );
-    lines.push("");
-    lines.push(center(C.text("The server keeps running in the background when the monitor is closed."), cols));
-    lines.push(center(C.text("Press ") + C.accent("Ctrl+C") + C.text(" to close the monitor."), cols));
-    lines.push(center(C.text("Run ") + C.accent("vyssh stop") + C.text(" to stop the server."), cols));
-    lines.push("");
-  } else if (level === 1) {
-    lines.push(center(dim("SSH Dashboard & Management Console ") + C.muted(`v${pkg.version}`), cols));
-    lines.push("");
-  }
-
   let headLeft =
-    " " + C.accent("▍") + " " + bold(gradient("VYSSH", GRADIENT_START, GRADIENT_END)) + C.muted("  Monitor") + (level === 0 ? C.muted(` v${pkg.version}`) : "");
+    " " + C.accent("▍") + " " + bold(C.text("Monitor"));
   let headRight = pill(overall.label, overall.kind) + " " + C.muted(formatClock()) + " ";
 
   if (visibleLen(headLeft) + visibleLen(headRight) + 1 > cols) {
-    headLeft = " " + C.accent("▍") + " " + bold(gradient("VYSSH", GRADIENT_START, GRADIENT_END));
+    headLeft = " " + C.accent("▍") + " ";
   }
   if (visibleLen(headLeft) + visibleLen(headRight) + 1 > cols) {
     headRight = pill(overall.label, overall.kind) + " ";
@@ -1198,7 +1052,7 @@ function renderServerMonitor(state) {
   while (windowed.length < viewportRows) windowed.push("");
 
   const scrollHint = maxOffset > 0
-    ? dim(`  ·  ↑↓/PgUp/PgDn/🖱 scroll (${scrollOffset}/${maxOffset})`)
+    ? dim(`  ·  ↑↓ scroll (${scrollOffset}/${maxOffset})`)
     : "";
   const footerParts = [
     C.accent("Ctrl+C") + dim(" Close monitor"),
@@ -1306,22 +1160,7 @@ function printCard(title, color, items, footer) {
 }
 
 function printBanner() {
-  const cols = termCols();
-  const out = [""];
-  const unicode = supportsUnicode();
-  const asciiWidth = ASCII_LOGO.reduce((m, l) => Math.max(m, l.length), 0);
-  if (unicode && cols >= LOGO_WIDTH + 3) {
-    for (const line of logoLines()) out.push(center(line, cols));
-  } else if (!unicode && cols >= asciiWidth + 3) {
-    for (const line of asciiLogoLines()) out.push(center(line, cols));
-  } else {
-    out.push(center(gradient(unicode ? "V Y S S H" : "VYSSH", GRADIENT_START, GRADIENT_END), cols));
-  }
-  out.push("");
-  out.push(center(C.text("SSH Dashboard & Management Console"), cols));
-  out.push(center(C.muted(`v${pkg.version}`), cols));
-  out.push("");
-  process.stdout.write(out.join("\n") + "\n");
+  process.stdout.write("\n");
 }
 
 function printHelp() {
@@ -1364,7 +1203,6 @@ function printHelp() {
   lines.push(bold(C.accent("Info")));
   lines.push(C.muted("URL".padEnd(10)) + C.silver(appUrl()));
   lines.push(C.muted("Log file".padEnd(10)) + C.text(truncate(path.basename(LOG_FILE), W - 16)));
-  lines.push(C.muted("PID file".padEnd(10)) + C.text(truncate(path.basename(PID_FILE), W - 16)));
   lines.push(C.muted("Version".padEnd(10)) + C.text(`v${pkg.version}`));
 
   printBanner();
@@ -1530,26 +1368,8 @@ function runMonitor(startTime) {
       if (!key || stopped) return;
       if (key.ctrl && key.name === "c") return closeMonitor();
 
-      const seq = typeof str === "string" ? str : "";
-      const viewportRows = Math.max(termRows() - 1, 1);
       const name = key.name;
       let handled = true;
-
-      
-      
-      
-      const wheelMatch = seq.match(/\u001b\[<(64|65);\d+;\d+M/);
-      if (wheelMatch) {
-        if (wheelMatch[1] === "64") scrollOffset -= 3; 
-        else scrollOffset += 3; 
-        if (scrollOffset < 0) scrollOffset = 0;
-        if (isSshConfigured(state.ssh)) renderServerMonitor(state);
-        else renderWaitingScreen();
-        return;
-      }
-
-      
-      if (seq.startsWith("\u001b[<") || seq.startsWith("\u001b[M")) return;
 
       switch (name) {
         case "up":
@@ -1558,31 +1378,10 @@ function runMonitor(startTime) {
         case "down":
           scrollOffset += 1;
           break;
-        case "pageup":
-          scrollOffset -= viewportRows;
-          break;
-        case "pagedown":
-          scrollOffset += viewportRows;
-          break;
-        case "home":
-          scrollOffset = 0;
-          break;
-        case "end":
-          scrollOffset = Number.MAX_SAFE_INTEGER;
-          break;
-        case "space":
-          scrollOffset += viewportRows;
-          break;
         default:
           handled = false;
       }
-      
-      if (!handled) {
-        if (seq === "k") { scrollOffset -= 1; handled = true; }
-        else if (seq === "j") { scrollOffset += 1; handled = true; }
-        else if (key.ctrl && name === "b") { scrollOffset -= viewportRows; handled = true; }
-        else if (key.ctrl && name === "f") { scrollOffset += viewportRows; handled = true; }
-      }
+
       if (handled) {
         if (scrollOffset < 0) scrollOffset = 0;
         if (isSshConfigured(state.ssh)) renderServerMonitor(state);
@@ -1618,7 +1417,6 @@ function runMonitor(startTime) {
         C.accent,
         [
           { label: "Server", value: running ? "Still running in the background" : "Not running", painter: running ? C.accent : C.red },
-          { label: "PID", value: running ? String(pid) : "-" },
           { label: "Uptime", value: uptime }
         ],
         "Stop the server with: vyssh stop"
@@ -1725,7 +1523,6 @@ async function actionStart() {
     if (running) {
       printCard("Server already running", C.accent, [
         { label: "URL", value: appUrl(), painter: C.silver },
-        { label: "PID", value: String(readPid() || "-") },
         { label: "Status", value: "Active", painter: C.accent }
       ]);
       return true;
@@ -1754,7 +1551,6 @@ async function actionStartBackground() {
   if (health) {
     printCard("Server already running", C.yellow, [
       { label: "URL", value: appUrl(), painter: C.silver },
-      { label: "PID", value: String(readPid() || "-") }
     ]);
     return false;
   }
@@ -1793,7 +1589,6 @@ async function actionStartBackground() {
       C.red,
       [
         { label: "Cause", value: alive ? "Server is not responding on /health" : "Process exited unexpectedly", painter: C.red },
-        { label: "PID", value: alive ? String(child.pid) : "-" },
         { label: "Log file", value: path.basename(LOG_FILE) }
       ],
       "Run vyssh logs for details."
@@ -1803,7 +1598,6 @@ async function actionStartBackground() {
 
   printCard("Server running in the background", C.accent, [
     { label: "URL", value: appUrl(), painter: C.silver },
-    { label: "PID", value: String(child.pid), painter: C.yellow },
     { label: "Status", value: "Active", painter: C.accent }
   ]);
   return true;
@@ -1828,7 +1622,6 @@ async function actionUninstall() {
   const stopResult = await stopServerForUninstall();
   if (!stopResult.ok) {
     printCard("Failed to stop server", C.red, [
-      { label: "PID", value: stopResult.remaining.join(", "), painter: C.red },
       { label: "Cause", value: "Process could not be stopped. Run 'vyssh stop' first.", painter: C.red }
     ]);
     return false;
@@ -1837,7 +1630,6 @@ async function actionUninstall() {
   const dataDir = runtime.DATA_DIR;
   const items = [
     { label: "Server", value: stopResult.pids ? "Stopped" : "Not running", painter: C.accent },
-    { label: "PID file", value: "Removed" }
   ];
 
   
@@ -1951,14 +1743,12 @@ async function actionStop() {
 
   if (remaining.length) {
     printCard("Failed to stop server", C.red, [
-      { label: "PID", value: remaining.join(", "), painter: C.red },
       { label: "Cause", value: "Process could not be stopped", painter: C.red }
     ]);
     return false;
   }
 
   printCard("Server stopped", C.accent, [
-    { label: "PID", value: pids.join(", ") },
     { label: "Processes", value: String(pids.length) }
   ]);
   return true;
@@ -1972,8 +1762,7 @@ async function actionRestart() {
     stop();
     if (remaining.length) {
       printCard("Failed to stop server", C.red, [
-        { label: "PID", value: remaining.join(", "), painter: C.red },
-        { label: "Cause", value: "Process could not be stopped", painter: C.red }
+          { label: "Cause", value: "Process could not be stopped", painter: C.red }
       ]);
       return false;
     }
@@ -2009,7 +1798,6 @@ async function actionStatus() {
     { label: "Status", value: label, painter },
     { label: "URL", value: appUrl(), painter: C.silver },
     { label: "Port", value: String(appPort()) },
-    { label: "PID", value: alive ? String(pid) : "-", painter: alive ? C.yellow : C.text },
     { label: "Log file", value: path.basename(LOG_FILE) }
   ]);
   return healthy;
