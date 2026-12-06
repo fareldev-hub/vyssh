@@ -162,7 +162,11 @@ async function fetchNpmPackageInfo(packageName) {
     const doc = await res.json();
     const latest = (doc["dist-tags"] && doc["dist-tags"].latest) || null;
     const times = doc.time || {};
+    // Versions that were unpublished must never appear in the list again,
+    // even while the registry/CDN still serves them briefly.
+    const unpublished = new Set((times.unpublished && times.unpublished.versions) || []);
     const versions = Object.keys(doc.versions || {})
+      .filter((version) => !unpublished.has(version))
       .map((version) => ({ version, date: times[version] || null }))
       .sort((a, b) => {
         const ta = a.date ? Date.parse(a.date) : 0;
@@ -170,8 +174,9 @@ async function fetchNpmPackageInfo(packageName) {
         if (tb !== ta) return tb - ta;
         return b.version.localeCompare(a.version, undefined, { numeric: true });
       });
-    if (!latest && versions.length === 0) return null;
-    return { latest: latest || versions[0].version, versions };
+    const safeLatest = latest && !unpublished.has(latest) ? latest : null;
+    if (!safeLatest && versions.length === 0) return null;
+    return { latest: safeLatest || versions[0].version, versions };
   } catch (_) {
     return null;
   }
