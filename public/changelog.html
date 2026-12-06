@@ -336,7 +336,6 @@ body{
       $('statusCard').classList.add('is-update');
       action.hidden = false;
       $('btnShowUpdate').onclick = function () { showUpdateAlert(current, latest, pkg); };
-      setTimeout(function () { showUpdateAlert(current, latest, pkg); }, 450);
     } else {
       pill.className = 'pill ok';
       pill.innerHTML = '<i class="fa-solid fa-circle-check"></i> Up to date';

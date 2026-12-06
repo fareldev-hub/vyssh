@@ -1,6 +1,6 @@
 {
   "name": "vyssh",
-  "version": "1.0.5",
+  "version": "1.0.7",
   "description": "VySSH - Express server to keep the SSH connection online",
   "author": "fareldev-hub",
   "license": "Apache-2.0",

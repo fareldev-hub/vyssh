@@ -15,6 +15,7 @@
   <a href="https://www.npmjs.com/package/vyssh">
     <img src="https://img.shields.io/badge/npm-vyssh-CB3837?style=for-the-badge&logo=npm&logoColor=white" alt="npm vyssh" />
   </a>
+  <img src="https://img.shields.io/npm/dm/vyssh?style=for-the-badge&logo=npm&logoColor=white" alt="Monthly downloads" />
 </p>
 
 ---

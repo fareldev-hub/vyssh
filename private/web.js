@@ -2146,7 +2146,51 @@
           localStorage.setItem('vyssh_update_package', fromServer ? fromServer.package : UPDATE_NPM_PACKAGE);
         } catch (_) {}
         renderNotifBadge();
+        if (updateAvailable) showUpdateAlertOnce(current, latest, fromServer ? fromServer.package : UPDATE_NPM_PACKAGE);
       } catch (_) { notifications = []; renderNotifBadge(); }
+    }
+
+    // Popup update ala halaman changelog, dipindah ke halaman utama agar
+    // user langsung tahu ada versi baru. Ditampilkan sekali per versi
+    // terbaru (disimpan di localStorage) supaya tidak spam setiap refresh.
+    function showUpdateAlertOnce(current, latest, pkg) {
+      if (typeof Swal === 'undefined' || !latest) return;
+      try {
+        if (localStorage.getItem('vyssh_update_alerted') === latest) return;
+      } catch (_) {}
+      const cmd = `npm update -g ${pkg}`;
+      const copyCmd = () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(cmd).catch(() => {});
+      };
+      setTimeout(() => {
+        if (typeof Swal === 'undefined' || (Swal.isVisible && Swal.isVisible())) return;
+        try { localStorage.setItem('vyssh_update_alerted', latest); } catch (_) {}
+        notify({
+          icon: 'info',
+          title: 'Latest version released',
+          html: `A new update is available (v${esc(current)} &rarr; v${esc(latest)}).` +
+            `<div style="margin-top:14px;padding:12px 14px;background:#1a1a20;border:1px solid #2d2d36;border-radius:10px;font-family:var(--mono,monospace);font-size:13px;text-align:left;overflow-x:auto;white-space:nowrap">${esc(cmd)}</div>`,
+          showCancelButton: true,
+          confirmButtonText: 'Copy command',
+          cancelButtonText: 'Close',
+          iconColor: '#fde68a',
+          preConfirm: () => {
+            copyCmd();
+            const btn = Swal.getConfirmButton();
+            if (btn) {
+              btn.textContent = 'Copied!';
+              setTimeout(() => {
+                try {
+                  const popup = Swal.getPopup();
+                  const open = popup ? popup.querySelector('.swal2-confirm') : null;
+                  if (open) open.textContent = 'Copy command';
+                } catch (_) {}
+              }, 1500);
+            }
+            return false;
+          }
+        });
+      }, 800);
     }
 
     async function bootstrapStatus() {
