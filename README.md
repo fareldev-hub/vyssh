@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/banner.png" width="100%" alt="VySSH" />
+  <img src="public/banner.png" width="50%" alt="VySSH" />
 </p>
 
 <p align="center">
@@ -20,16 +20,13 @@
 
 ---
 
-**VySSH** is a locally running Node.js SSH dashboard and management console, accessible via `cmd vyssh`, that acts as a bridge between the local machine and remote SSH servers. Users can configure remote hosts through the CLI or web UI, while the local Express server manages SSH connections and acts as a proxy for all remote operations. The web UI never connects directly to remote servers; instead, all requests are handled through the local API and WebSocket. SSH credentials are securely stored locally in `~/.vyssh-data/config.json` with `0600` permissions, and connections automatically recover using exponential backoff with jitter.
-
-[![Architecture diagram of fareldev-hub/vyssh](https://gitdiagram.com/fareldev-hub/vyssh/diagram.png)](https://gitdiagram.com/fareldev-hub/vyssh?utm_source=readme&utm_medium=picture)
-
 <p align="center">
-  <a href="public/diagram.png">
-    <img src="public/diagram.png" width="100%" alt="VySSH architecture diagram" />
+  <a href="https://raw.githubusercontent.com/fareldev-hub/vyssh/refs/heads/main/public/vyssh.mp4" target="_blank">
+    <img src="public/thumbnail.png" alt="Putar Video Demo Vyssh" width="auto">
   </a>
-  <br/>
 </p>
+
+**VySSH** is a locally running Node.js SSH dashboard and management console, accessible via `cmd vyssh`, that acts as a bridge between the local machine and remote SSH servers. Users can configure remote hosts through the CLI or web UI, while the local Express server manages SSH connections and acts as a proxy for all remote operations. The web UI never connects directly to remote servers; instead, all requests are handled through the local API and WebSocket. SSH credentials are securely stored locally in `~/.vyssh-data/config.json` with `0600` permissions, and connections automatically recover using exponential backoff with jitter.
 
 ---
 
@@ -56,6 +53,15 @@ NPM :
 ```bash
 npm install -g vyssh
 ```
+
+[![Architecture diagram of fareldev-hub/vyssh](https://gitdiagram.com/fareldev-hub/vyssh/diagram.png)](https://gitdiagram.com/fareldev-hub/vyssh?utm_source=readme&utm_medium=picture)
+
+<p align="center">
+  <a href="public/diagram.png">
+    <img src="public/diagram.png" width="100%" alt="VySSH architecture diagram" />
+  </a>
+  <br/>
+</p>
 
 ### Update
 
