@@ -21,7 +21,7 @@
 ---
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/fareldev-hub/vyssh/refs/heads/main/public/vyssh.mp4" target="_blank">
+  <a href="./public/vyssh.mp4" target="_blank">
     <img src="public/thumbnail.png" alt="Putar Video Demo Vyssh" width="auto">
   </a>
 </p>
