@@ -1344,7 +1344,7 @@
 <header class="settings-head">
 <div>
 <h2 id="settingsModalTitle">Settings</h2>
-<p>Configuration is stored in config.json and applied to the SSH connection right away.</p>
+<p>Configuration and login password are stored in db.json and applied to the SSH connection right away.</p>
 </div>
 <div class="settings-state" role="status"><span class="dot" id="settingsDot" style="color:#fa4384"></span><span id="settingsConnText" hidden></span></div>
 </header>
@@ -1409,7 +1409,7 @@
 <div class="set-field set-full" style="margin-top:10px">
 <label for="appPasswordInput">Login password <small>default 123456</small></label>
 <div class="set-secret">
-<input autocomplete="new-password" class="input" id="appPasswordInput" placeholder="Default 123456" type="password" value="123456"/>
+<input autocomplete="new-password" class="input" id="appPasswordInput" placeholder="Default 123456" type="password"/>
 <button aria-label="Show" class="set-eye" data-toggle-secret="appPasswordInput" type="button"><i class="fa-regular fa-eye"></i></button>
 </div>
 </div>
@@ -1516,6 +1516,10 @@
         headers: { "X-VySSH-Web": "1" }
       });
       const contentType = response.headers.get("content-type") || "";
+      if (response.status === 401) {
+        window.location.replace("/login.html");
+        return;
+      }
       if (!response.ok || !/javascript/i.test(contentType)) {
         window.location.replace("/404.html");
         return;

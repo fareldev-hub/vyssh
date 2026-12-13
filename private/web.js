@@ -1790,10 +1790,18 @@
         syncNoAuthUi();
         setSettingsMsg('');
         loadStatus();
+        await loadSecurity();
         await loadProjectNgrokStatus();
       } catch (e) {
         setSettingsMsg('Error: ' + e.message, 'error');
       }
+    }
+
+    async function loadSecurity() {
+      const data = await requestJson('/api/security');
+      if (!data.ok) throw new Error(data.message || 'Failed to load security settings');
+      if ($('appPasswordGate')) $('appPasswordGate').checked = !!data.requireLogin;
+      if ($('appPasswordInput')) $('appPasswordInput').value = data.password || '';
     }
 
     async function loadProjectNgrokStatus() {
@@ -2405,39 +2413,21 @@
       if (tab === 'env') loadEnv();
     }
 
-    const APP_PASSWORD_KEY = 'vyssh_app_password';
-    const APP_PASSWORD_GATE_KEY = 'vyssh_app_password_gate';
-    const APP_PASSWORD_LAST_KEY = 'vyssh_app_password_last';
-    const APP_PASSWORD_UNLOCKED_KEY = 'vyssh_app_password_unlocked';
-    const APP_PASSWORD_WINDOW_MS = 24 * 60 * 60 * 1000;
-    const APP_PASSWORD_DEFAULT = '123456';
-
-    function appPassword() { return localStorage.getItem(APP_PASSWORD_KEY) || APP_PASSWORD_DEFAULT; }
-    function appPasswordGateEnabled() { return localStorage.getItem(APP_PASSWORD_GATE_KEY) === '1'; }
-
-    function initAppPasswordGate() {
-      const gate = $('appPasswordGate');
-      if (gate) gate.checked = appPasswordGateEnabled();
-      const pw = $('appPasswordInput');
-      if (pw) pw.value = appPassword();
-    }
-
     async function applyAppSecurity() {
       const button = $('applyAppSecurityBtn');
       setBusy(button, true, 'Saving...');
       try {
-        // Simpan password aplikasi (login page, bukan sweetalert)
         const gate = $('appPasswordGate');
         const gateOn = gate ? gate.checked : false;
         const pwEl = $('appPasswordInput');
         const pwValue = pwEl ? pwEl.value.trim() : '';
-        try {
-          localStorage.setItem(APP_PASSWORD_GATE_KEY, gateOn ? '1' : '0');
-          if (gateOn) localStorage.setItem(APP_PASSWORD_KEY, pwValue || APP_PASSWORD_DEFAULT);
-          localStorage.removeItem(APP_PASSWORD_UNLOCKED_KEY);
-          // paksa login lagi setelah Apply + reload
-          try { sessionStorage.removeItem('vyssh_app_password_session'); } catch (_) {}
-        } catch (_) {}
+
+        // Password & gate disimpan oleh server ke db.json.
+        const data = await requestJson('/api/security', jsonPost({
+          requireLogin: gateOn,
+          password: pwValue
+        }));
+        if (!data.ok) throw new Error(data.message || 'Failed to save security settings');
 
         await notify({ icon: 'success', title: 'Applied', timer: 1400, showConfirmButton: false });
         location.reload();
@@ -2448,19 +2438,14 @@
       }
     }
 
-    // Require-login (app password gate) -> halaman login.
-    // Setiap restart / membuka web diminta login lagi.
-    // Return true kalau sedang diarahkan ke halaman login (locked).
-    function requireAppPasswordIfDue() {
-      if (!appPasswordGateEnabled()) return false;
-      const password = appPassword();
-      if (!password) return false;
-      if (/\/login\.html$/.test(location.pathname)) return false;
-      // Sudah login di session (tab) ini, dan ini restart/reload yang sama?
-      try { if (sessionStorage.getItem('vyssh_app_password_session') === '1') return false; } catch (_) {}
-      // Arahkan ke halaman login terpisah, dan jangan buka SSH/API dulu.
-      location.replace('/login.html');
-      return true;
+    // Sesi login diverifikasi oleh server lewat cookie HttpOnly (db.json).
+    async function isLoginRequired() {
+      try {
+        const data = await requestJson('/api/security/state');
+        return !!(data.ok && data.requireLogin && !data.authenticated);
+      } catch (_) {
+        return false;
+      }
     }
 
     async function resetSetup() {
@@ -2506,14 +2491,18 @@
     $('setNoAuth').onchange = syncNoAuthUi;
     if ($('appPasswordGate')) $('appPasswordGate').onchange = () => {}; // disimpan via tombol Apply
     if ($('applyAppSecurityBtn')) $('applyAppSecurityBtn').onclick = applyAppSecurity;
-    initAppPasswordGate();
-    const authLocked = requireAppPasswordIfDue();
     if ($('addEnvBtn')) $('addEnvBtn').onclick = () => { switchTab('env'); };
     if ($('termPortsBtn')) $('termPortsBtn').onclick = () => { switchTab('ports'); };
     if ($('envAddBtn')) $('envAddBtn').onclick = addEnv;
     if ($('envImportBtn')) $('envImportBtn').onclick = importEnv;
-    // Login lebih dulu; jangan buka SSH configuration / API sebelum login.
-    if (!authLocked) {
+
+    // Server sudah memblokir halaman ini saat belum login; ini hanya
+    // pengaman kalau sesi kedaluwarsa saat halaman masih terbuka.
+    (async () => {
+      if (await isLoginRequired()) {
+        location.replace('/login.html');
+        return;
+      }
       bootstrapStatus();
       checkForUpdate();
       loadSystem();
@@ -2522,4 +2511,4 @@
       loadTerminalSessions()
         .then(() => connectTerminal(false))
         .catch((error) => setTermStatus(error.message || 'Failed to load terminal session', '#ef4444'));
-    }
+    })();

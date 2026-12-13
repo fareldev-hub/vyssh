@@ -26,7 +26,7 @@
   </a>
 </p>
 
-**VySSH** is a locally running Node.js SSH dashboard and management console, accessible via `cmd vyssh`, that acts as a bridge between the local machine and remote SSH servers. Users can configure remote hosts through the CLI or web UI, while the local Express server manages SSH connections and acts as a proxy for all remote operations. The web UI never connects directly to remote servers; instead, all requests are handled through the local API and WebSocket. SSH credentials are securely stored locally in `~/.vyssh-data/config.json` with `0600` permissions, and connections automatically recover using exponential backoff with jitter.
+**VySSH** is a locally running Node.js SSH dashboard and management console, accessible via `cmd vyssh`, that acts as a bridge between the local machine and remote SSH servers. Users can configure remote hosts through the CLI or web UI, while the local Express server manages SSH connections and acts as a proxy for all remote operations. The web UI never connects directly to remote servers; instead, all requests are handled through the local API and WebSocket. SSH credentials and the dashboard login password are stored locally in the `~/.vyssh-data/db.json` database with `0600` permissions, and connections automatically recover using exponential backoff with jitter.
 
 ---
 
@@ -118,7 +118,7 @@ vyssh uninstall
 This single command will:
 
 1. Stop all running VySSH server processes.
-2. Delete the runtime data directory `~/.vyssh-data` (config.json, app.log, app.pid).
+2. Delete the runtime data directory `~/.vyssh-data` (db.json, config.json, app.log, app.pid).
 3. Remove the `vyssh` CLI wrapper, clean the PATH entry from `~/.bashrc`/`~/.zshrc`, and delete the project directory.
 
 ### Option 2 — npm
@@ -151,7 +151,7 @@ sudo rm -f /usr/local/bin/vyssh
 rm -f "$HOME/.local/bin/vyssh"
 ```
 
-#### 3. Remove the data directory (config, logs, pid)
+#### 3. Remove the data directory (database, logs, pid)
 
 ```bash
 rm -rf "$HOME/.vyssh-data"
@@ -183,7 +183,7 @@ Close and reopen your terminal (or run `source ~/.bashrc` / `source ~/.zshrc`).
 
 VySSH and its configuration will now be removed.
 
-> **Warning:** Uninstallation permanently deletes the `~/.vyssh-data` directory and its `config.json` file. Back up your configuration before proceeding if you need it later. Node.js and npm will not be removed.
+> **Warning:** Uninstallation permanently deletes the `~/.vyssh-data` directory and its `db.json` database. Back up your configuration before proceeding if you need it later. Node.js and npm will not be removed.
 
 </details>
 

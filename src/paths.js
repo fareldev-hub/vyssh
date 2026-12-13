@@ -19,6 +19,7 @@ const LEGACY_DIR = ROOT;
 
 const paths = {
   dataDir: DATA_DIR,
+  db: path.join(DATA_DIR, "db.json"),
   config: path.join(DATA_DIR, "config.json"),
   log: path.join(DATA_DIR, "app.log"),
   pid: path.join(DATA_DIR, "app.pid"),

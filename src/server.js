@@ -32,6 +32,7 @@ const {
 } = require("./config");
 const { testSshConnection } = require("./sshTester");
 const { paths, ensureDataDir } = require("./paths");
+const { readSecurity, writeSecurity, verifyAppPassword } = require("./db");
 
 ensureDataDir();
 const LOG_FILE = paths.log;
@@ -71,6 +72,87 @@ app.use((req, res, next) => {
   // page check https://registry.npmjs.org from the browser for new releases.
   res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; connect-src 'self' ws: wss: https://registry.npmjs.org; img-src 'self' data: https:; font-src 'self' https:;");
   next();
+});
+
+// ---------------------------------------------------------------------------
+// Login gate (App & Security). When "Require login" is enabled the session
+// cookie created by POST /api/login is required for every page, API call and
+// WebSocket. The password itself lives in db.json, never in the browser.
+// ---------------------------------------------------------------------------
+const SESSION_COOKIE = "vyssh_session";
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const loginSessions = new Map();
+
+const AUTH_EXEMPT_PATHS = new Set([
+  "/login.html",
+  "/favicon.svg",
+  "/404.html",
+  "/health",
+  "/api/login",
+  "/api/security/state"
+]);
+
+function parseCookies(header) {
+  const cookies = {};
+  String(header || "").split(";").forEach((part) => {
+    const index = part.indexOf("=");
+    if (index < 0) return;
+    const key = part.slice(0, index).trim();
+    if (!key) return;
+    try { cookies[key] = decodeURIComponent(part.slice(index + 1).trim()); } catch (_) { cookies[key] = part.slice(index + 1).trim(); }
+  });
+  return cookies;
+}
+
+function pruneLoginSessions() {
+  const now = Date.now();
+  for (const [token, expiresAt] of loginSessions) {
+    if (expiresAt <= now) loginSessions.delete(token);
+  }
+}
+
+function hasValidSession(req) {
+  pruneLoginSessions();
+  const token = parseCookies(req.headers && req.headers.cookie)[SESSION_COOKIE];
+  if (!token) return false;
+  const expiresAt = loginSessions.get(token);
+  if (!expiresAt || expiresAt <= Date.now()) {
+    loginSessions.delete(token);
+    return false;
+  }
+  return true;
+}
+
+function createLoginSession(req, res) {
+  pruneLoginSessions();
+  const token = crypto.randomBytes(32).toString("hex");
+  loginSessions.set(token, Date.now() + SESSION_TTL_MS);
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: req.secure
+  });
+  return token;
+}
+
+function clearLoginSessions(res) {
+  loginSessions.clear();
+  if (res) res.clearCookie(SESSION_COOKIE, { path: "/" });
+}
+
+app.use((req, res, next) => {
+  let security;
+  try { security = readSecurity(); } catch (_) { return next(); }
+  if (!security.requireLogin) return next();
+  if (AUTH_EXEMPT_PATHS.has(req.path)) return next();
+  if (hasValidSession(req)) return next();
+  const wantsHtml = req.method === "GET" && /text\/html/i.test(req.headers.accept || "");
+  if (wantsHtml) {
+    res.setHeader("Cache-Control", "no-store");
+    return res.redirect(302, "/login.html");
+  }
+  return res.status(401).json({ ok: false, message: "Authentication required" });
 });
 
 // Clean URL: /changelog instead of /changelog.html in the address bar.
@@ -1458,6 +1540,12 @@ const wss = new WebSocketServer({ noServer: true });
 const vncWss = new WebSocketServer({ noServer: true });
 
 server.on("upgrade", (req, socket, head) => {
+  const security = (() => { try { return readSecurity(); } catch (_) { return { requireLogin: false }; } })();
+  if (security.requireLogin && !hasValidSession(req)) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
   const pathname = (req.url || "").split("?")[0];
   const target = pathname === "/ws/terminal" ? wss : pathname === "/ws/vnc" ? vncWss : null;
   if (!target) {
@@ -1644,6 +1732,57 @@ function applySettingsUpdates(updates) {
 
 app.get("/api/settings", requireAuth, (_req, res) => {
   res.json({ ok: true, settings: maskConfig(readConfig()) });
+});
+
+app.get("/api/security/state", (req, res) => {
+  let security;
+  try { security = readSecurity(); } catch (_) { security = { requireLogin: false }; }
+  res.json({
+    ok: true,
+    requireLogin: !!security.requireLogin,
+    authenticated: !security.requireLogin || hasValidSession(req)
+  });
+});
+
+app.post("/api/login", (req, res) => {
+  const password = req.body && req.body.password !== undefined ? String(req.body.password) : "";
+  if (!verifyAppPassword(password)) {
+    return res.status(401).json({ ok: false, message: "Invalid password" });
+  }
+  createLoginSession(req, res);
+  res.json({ ok: true, message: "Login successful" });
+});
+
+app.post("/api/logout", (req, res) => {
+  const token = parseCookies(req.headers && req.headers.cookie)[SESSION_COOKIE];
+  if (token) loginSessions.delete(token);
+  res.clearCookie(SESSION_COOKIE, { path: "/" });
+  res.json({ ok: true, message: "Logged out" });
+});
+
+app.get("/api/security", requireAuth, (_req, res) => {
+  const security = readSecurity();
+  res.json({
+    ok: true,
+    requireLogin: !!security.requireLogin,
+    password: security.password || ""
+  });
+});
+
+app.post("/api/security", requireAuth, (req, res) => {
+  try {
+    const body = req.body || {};
+    const current = readSecurity();
+    const requireLogin = body.requireLogin === true || body.requireLogin === "true";
+    let password = current.password;
+    if (body.password !== undefined) password = sanitizeString(body.password, 128);
+    writeSecurity({ requireLogin, password });
+    // Every browser has to sign in again with the new credentials.
+    clearLoginSessions(res);
+    res.json({ ok: true, message: "Security settings saved", requireLogin });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: "Failed to save security settings" });
+  }
 });
 
 app.post("/api/settings", requireAuth, async (req, res) => {

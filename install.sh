@@ -176,20 +176,24 @@ install_deps() {
 config_port() {
   local fallback="$1"
 
-  if [ -f "$DATA_DIR/config.json" ]; then
-    node -e '
-      const fs = require("fs");
-      try {
-        const cfg = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-        const port = Number(cfg.PORT);
-        process.stdout.write(String(port >= 1 && port <= 65535 ? port : (process.argv[2] || 3000)));
-      } catch (_) {
-        process.stdout.write(String(process.argv[2] || 3000));
-      }
-    ' "$DATA_DIR/config.json" "$fallback" 2>/dev/null || printf '%s' "$fallback"
-  else
-    printf '%s' "$fallback"
-  fi
+  for file in "$DATA_DIR/db.json" "$DATA_DIR/config.json"; do
+    if [ -f "$file" ]; then
+      node -e '
+        const fs = require("fs");
+        try {
+          const raw = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+          const cfg = raw && raw.settings && typeof raw.settings === "object" ? raw.settings : raw;
+          const port = Number(cfg.PORT);
+          process.stdout.write(String(port >= 1 && port <= 65535 ? port : (process.argv[2] || 3000)));
+        } catch (_) {
+          process.stdout.write(String(process.argv[2] || 3000));
+        }
+      ' "$file" "$fallback" 2>/dev/null || printf '%s' "$fallback"
+      return
+    fi
+  done
+
+  printf '%s' "$fallback"
 }
 
 setup_config() {
@@ -198,6 +202,7 @@ setup_config() {
   
   
   mkdir -p "$DATA_DIR"
+  local db_file="$DATA_DIR/db.json"
   local config_file="$DATA_DIR/config.json"
 
   
@@ -206,8 +211,14 @@ setup_config() {
     log "Migrated existing config.json to $config_file"
   fi
 
+  if [ -f "$db_file" ]; then
+    warn "Database file already exists. Keeping the existing configuration."
+    chmod 600 "$db_file" 2>/dev/null || true
+    return
+  fi
+
   if [ -f "$config_file" ]; then
-    warn "Configuration file already exists. Keeping the existing configuration."
+    warn "Found config.json. Settings will be imported into db.json on first start."
     chmod 600 "$config_file" 2>/dev/null || true
     return
   fi
@@ -219,27 +230,34 @@ setup_config() {
     config_port_value=3000
   fi
 
-  cat > "$config_file" <<EOF
+  cat > "$db_file" <<EOF
 {
-  "PORT": ${config_port_value},
-  "SSH_HOST": "127.0.0.1",
-  "SSH_PORT": 2222,
-  "SSH_USERNAME": "YOUR_TOKEN",
-  "SSH_PASSWORD": "",
-  "SSH_PRIVATE_KEY_PATH": "",
-  "SSH_PRIVATE_KEY": "",
-  "SSH_NO_AUTH": true,
-  "ADMIN_API_KEY": "",
-  "EXPOSED_PORTS": [],
-  "NGROK_AUTHTOKEN": "",
-  "TUNNELS": []
+  "version": 1,
+  "security": {
+    "requireLogin": false,
+    "password": ""
+  },
+  "settings": {
+    "PORT": ${config_port_value},
+    "SSH_HOST": "127.0.0.1",
+    "SSH_PORT": 2222,
+    "SSH_USERNAME": "YOUR_TOKEN",
+    "SSH_PASSWORD": "",
+    "SSH_PRIVATE_KEY_PATH": "",
+    "SSH_PRIVATE_KEY": "",
+    "SSH_NO_AUTH": true,
+    "ADMIN_API_KEY": "",
+    "EXPOSED_PORTS": [],
+    "NGROK_AUTHTOKEN": "",
+    "TUNNELS": []
+  }
 }
 EOF
 
-  chmod 600 "$config_file"
+  chmod 600 "$db_file"
 
-  log "Configuration file created: $config_file"
-  warn "Update the SSH credentials in $config_file."
+  log "Database file created: $db_file"
+  warn "Update the SSH credentials in the VySSH dashboard or in $db_file."
   warn "Set ADMIN_API_KEY to protect sensitive endpoints."
 }
 
@@ -353,13 +371,13 @@ print_next_steps() {
 
   log "Install directory : $INSTALL_DIR"
   log "Data directory    : $DATA_DIR"
-  log "Configuration     : $DATA_DIR/config.json"
+  log "Database          : $DATA_DIR/db.json"
   log "Dashboard         : http://localhost:${actual_port}"
   log "Health endpoint   : http://localhost:${actual_port}/health"
 
   echo
-  warn "Edit your configuration:"
-  warn "  nano $DATA_DIR/config.json"
+  warn "Edit your database (settings + login password):"
+  warn "  nano $DATA_DIR/db.json"
 
   echo
 

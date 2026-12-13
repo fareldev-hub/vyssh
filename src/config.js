@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const dotenv = require("dotenv");
 const { paths, ensureDataDir, migrateLegacyFiles } = require("./paths");
+const { readSettings, writeSettings } = require("./db");
 
 
 
@@ -10,6 +11,7 @@ ensureDataDir();
 migrateLegacyFiles();
 
 const CONFIG_FILE = paths.config;
+const DB_FILE = paths.db;
 const ENV_FILE = paths.env;
 const ENV_TYPES_FILE = paths.envTypes;
 
@@ -91,8 +93,7 @@ function parseEnv(content) {
 
 function readConfig() {
   try {
-    const data = fs.readFileSync(CONFIG_FILE, "utf8");
-    const raw = JSON.parse(data);
+    const raw = readSettings();
     const legacy = normalizeLegacyShape(raw);
     const parsed = legacy || raw;
     const merged = { ...DEFAULT_CONFIG };
@@ -109,8 +110,8 @@ function readConfig() {
 
 function writeConfig(config) {
   const safe = { ...config };
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(safe, null, 2), "utf8");
-  try { fs.chmodSync(CONFIG_FILE, 0o600); } catch (_) {}
+  writeSettings(safe);
+  try { fs.chmodSync(DB_FILE, 0o600); } catch (_) {}
 }
 
 function maskConfig(config) {
@@ -197,6 +198,7 @@ function authModeLabel(mode) {
 
 module.exports = {
   CONFIG_FILE,
+  DB_FILE,
   DEFAULT_CONFIG,
   SENSITIVE_KEYS,
   MASKED_PLACEHOLDER,

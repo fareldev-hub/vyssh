@@ -44,65 +44,81 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script>
   (function () {
-    var APP_PASSWORD_KEY = 'vyssh_app_password';
-    var APP_PASSWORD_GATE_KEY = 'vyssh_app_password_gate';
-    var APP_PASSWORD_LAST_KEY = 'vyssh_app_password_last';
-    var APP_PASSWORD_UNLOCKED_KEY = 'vyssh_app_password_unlocked';
-    var APP_PASSWORD_DEFAULT = '123456';
+    function redirectHome() { location.replace('/'); }
 
-    function appPassword() {
-      try { return localStorage.getItem(APP_PASSWORD_KEY) || APP_PASSWORD_DEFAULT; } catch (e) { return APP_PASSWORD_DEFAULT; }
+    async function loginState() {
+      try {
+        const res = await fetch('/api/security/state', { cache: 'no-store', headers: { Accept: 'application/json' } });
+        return await res.json();
+      } catch (_) {
+        return null;
+      }
     }
 
-    // Kalau gate dimatikan, langsung masuk.
-    try { if (localStorage.getItem(APP_PASSWORD_GATE_KEY) !== '1') { location.replace('/'); return; } } catch (e) {}
+    async function submitPassword(password) {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ password: password })
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      return { ok: res.ok && !!(data && data.ok), message: (data && data.message) || '' };
+    }
 
-    if (typeof Swal === 'undefined') { return; }
+    (async function () {
+      const state = await loginState();
 
-    Swal.fire({
-      title: 'Login',
-      text: 'Enter the access password to open this page.',
-      input: 'password',
-      inputLabel: 'Password',
-      inputPlaceholder: 'Password',
-      inputAttributes: { autocapitalize: 'off', autocorrect: 'off', autocomplete: 'current-password', spellcheck: 'false' },
-      confirmButtonText: 'Unlock',
-      showCancelButton: false,
-      allowOutsideClick: false,
-      allowEscapeKey: false,
-      reverseButtons: true,
-      buttonsStyling: false,
-      customClass: {
-        popup: 'login-swal',
-        confirmButton: 'btn btn-primary'
-      },
-      background: '#131316',
-      color: '#f4f4f6',
-      inputValidator: function (value) {
-        if (!(value || '').trim()) { return 'Password is required.'; }
-      },
-      preConfirm: function (value) {
-        var entered = (value || '').trim();
-        if (entered !== appPassword()) {
-          Swal.showValidationMessage('Password salah. Coba lagi.');
-          return false;
-        }
-        return entered;
+      // Gate dimatikan atau sesi masih valid: langsung masuk.
+      if (state && state.ok && (!state.requireLogin || state.authenticated)) {
+        redirectHome();
+        return;
       }
-    }).then(function (result) {
-      if (!result || !result.isConfirmed) { return; }
-      try { localStorage.setItem(APP_PASSWORD_UNLOCKED_KEY, '1'); } catch (e) {}
-      try { localStorage.setItem(APP_PASSWORD_LAST_KEY, String(Date.now())); } catch (e) {}
-      try { sessionStorage.setItem('vyssh_app_password_session', '1'); } catch (e) {}
+
+      if (typeof Swal === 'undefined') { return; }
+
       Swal.fire({
-        icon: 'success',
-        title: 'Unlocked',
-        showConfirmButton: false,
-        timer: 700,
+        title: 'Login',
+        text: 'Enter the access password to open this page.',
+        input: 'password',
+        inputLabel: 'Password',
+        inputPlaceholder: 'Password',
+        inputAttributes: { autocapitalize: 'off', autocorrect: 'off', autocomplete: 'current-password', spellcheck: 'false' },
+        confirmButtonText: 'Unlock',
+        showCancelButton: false,
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        reverseButtons: true,
+        buttonsStyling: false,
+        customClass: {
+          popup: 'login-swal',
+          confirmButton: 'btn btn-primary'
+        },
         background: '#131316',
-        color: '#f4f4f6'
-      }).then(function () { location.replace('/'); });
-    });
+        color: '#f4f4f6',
+        inputValidator: function (value) {
+          if (!(value || '').trim()) { return 'Password is required.'; }
+        },
+        preConfirm: async function (value) {
+          const result = await submitPassword((value || '').trim());
+          if (!result.ok) {
+            Swal.showValidationMessage('Password salah. Coba lagi.');
+            return false;
+          }
+          return true;
+        }
+      }).then(function (result) {
+        if (!result || !result.isConfirmed) { return; }
+        Swal.fire({
+          icon: 'success',
+          title: 'Unlocked',
+          showConfirmButton: false,
+          timer: 700,
+          background: '#131316',
+          color: '#f4f4f6'
+        }).then(redirectHome);
+      });
+    })();
   })();
   </script>
 </body>
