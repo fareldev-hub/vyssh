@@ -21,7 +21,7 @@
 ---
 
 <p align="center">
-  <a href="./public/vyssh.mp4" target="_blank">
+  <a href="https://youtube.com/shorts/e6UXcWTDs4c?is=9BIRLkVZcm6l9ef1" target="_blank">
     <img src="public/thumbnail.png" alt="Putar Video Demo Vyssh" width="auto">
   </a>
 </p>
