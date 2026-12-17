@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/banner.png" width="50%" alt="VySSH" />
+  <img src="public/banner.png" width="80%" alt="VySSH" />
 </p>
 
 <p align="center">
