@@ -25,6 +25,13 @@
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
 }
 *{box-sizing:border-box}
+/* Scrollbar custom seragam */
+*{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:99px;border:2px solid transparent;background-clip:content-box}
+*::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.3);background-clip:content-box}
+*::-webkit-scrollbar-corner{background:transparent}
 html{-webkit-text-size-adjust:100%}
 body{
   margin:0;

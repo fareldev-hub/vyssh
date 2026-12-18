@@ -8,10 +8,51 @@
     let currentPath = '.';
     let term, fitAddon, ws, termReconnectTimer, fitFrame;
     let lastTermError = '';
-    let activeTerminalSessionId = localStorage.getItem('vyssh_terminal_session') || '';
+    let activeTerminalSessionId = '';
     let terminalSessionChoices = [];
     let vncClient = null;
     let noVncModulePromise = null;
+
+    // --- Multi-SSH state -------------------------------------------------
+    // The dashboard talks to ONE host at a time (the selected one); the
+    // server keeps every host connected in parallel.
+    const NEW_HOST = '__new__';
+    let sshHosts = [];
+    let activeHostId = localStorage.getItem('vyssh_active_host') || '';
+    let editingHostId = '';
+    let hostMenuOpen = false;
+    let hostActionBusy = false;
+
+    // Endpoints whose data belongs to a specific SSH host.
+    const HOST_SCOPED_PREFIXES = [
+      '/ssh/status', '/ssh/reconnect', '/ssh/disconnect',
+      '/api/files', '/api/ports', '/api/system', '/api/vnc',
+      '/api/terminal', '/api/settings'
+    ];
+
+    function isHostScoped(url) {
+      return HOST_SCOPED_PREFIXES.some((prefix) => String(url).startsWith(prefix));
+    }
+
+    function withHost(url) {
+      if (!activeHostId || !isHostScoped(url) || String(url).includes('hostId=')) return url;
+      const separator = String(url).includes('?') ? '&' : '?';
+      return `${url}${separator}hostId=${encodeURIComponent(activeHostId)}`;
+    }
+
+    function currentEditingHostId() {
+      if (editingHostId === NEW_HOST) return NEW_HOST;
+      if (editingHostId && sshHosts.some((host) => host.id === editingHostId)) return editingHostId;
+      if (activeHostId && sshHosts.some((host) => host.id === activeHostId)) return activeHostId;
+      return sshHosts.length ? sshHosts[0].id : NEW_HOST;
+    }
+
+    function terminalSessionStoreKey() {
+      return 'vyssh_terminal_session' + (activeHostId ? '_' + activeHostId : '');
+    }
+
+    // Each host remembers its own terminal session.
+    activeTerminalSessionId = localStorage.getItem(terminalSessionStoreKey()) || '';
 
     function esc(value) {
       return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -38,6 +79,17 @@
 
     async function requestJson(url, options) {
       const opts = options || {};
+      // Every dashboard request is scoped to the selected SSH host.
+      url = withHost(url);
+      if (activeHostId && opts.body && typeof opts.body === 'string' && opts.body.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(opts.body);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.hostId === undefined && isHostScoped(url)) {
+            parsed.hostId = activeHostId;
+            opts.body = JSON.stringify(parsed);
+          }
+        } catch (_) {}
+      }
       opts.headers = opts.headers || {};
       const res = await fetch(url, opts);
       const contentType = res.headers.get('content-type') || '';
@@ -67,35 +119,29 @@
 
     document.querySelectorAll('.tab').forEach((button) => {
       button.onclick = () => {
-        document.querySelectorAll('.tab').forEach((item) => {
-          item.classList.remove('active');
-          item.removeAttribute('aria-current');
-        });
-        document.querySelectorAll('.panel').forEach((panel) => panel.classList.remove('active'));
-        button.classList.add('active');
-        button.setAttribute('aria-current', 'page');
         const tab = button.dataset.tab;
-        $('panel-' + tab).classList.add('active');
-        window.scrollTo(0, 0);
-        if (tab === 'status') {
-          drawChart('signalChart', signalHistory);
-          drawChart('cpuChart', cpuHistory);
-          fitTerminal();
-          if (!ws || ws.readyState > 1) connectTerminal();
-        }
-        if (tab === 'files') loadFiles(currentPath);
-        if (tab === 'ports') loadPorts();
-        if (tab === 'logs') loadLogs();
-        if (tab === 'settings') loadSettings();
-        if (tab === 'env') loadEnv();
+        if (!$('panel-' + tab)) { window.location.href = '/' + tab; return; }
+        switchTab(tab);
       };
     });
 
     const signalHistory = Array.from({ length: SIGNAL_MAX }, () => 0.08);
     const cpuHistory = Array.from({ length: CPU_MAX }, () => 0);
+    const uptimeHistory = [];
 
-    function drawChart(canvasId, values) {
+    function formatUptime(seconds) {
+      const total = Math.max(0, Math.floor(Number(seconds) || 0));
+      const days = Math.floor(total / 86400);
+      const hours = Math.floor((total % 86400) / 3600);
+      const minutes = Math.floor((total % 3600) / 60);
+      if (days > 0) return `${days}d ${hours}h`;
+      if (hours > 0) return `${hours}h ${minutes}m`;
+      return `${minutes}m`;
+    }
+
+    function drawUnifiedLineChart(canvasId, values, options = {}) {
       const canvas = $(canvasId);
+      if (!canvas) return;
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
       if (width < 10 || height < 10) return;
@@ -109,7 +155,6 @@
       const ctx = canvas.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
-
       ctx.strokeStyle = 'rgba(255,255,255,.05)';
       ctx.lineWidth = 1;
       for (let i = 1; i < 4; i++) {
@@ -119,55 +164,74 @@
         ctx.lineTo(width, y);
         ctx.stroke();
       }
-
-      const padX = 12;
-      const padY = 16;
+      if (!values.length) return;
+      const padX = 14;
+      const padY = 18;
+      const minValue = options.minValue ?? Math.min(...values);
+      const maxValue = options.maxValue ?? Math.max(...values, minValue + 1);
       const points = values.map((value, i) => ({
         x: padX + (i / Math.max(1, values.length - 1)) * (width - padX * 2),
-        y: padY + (1 - value) * (height - padY * 2)
+        y: padY + (1 - ((value - minValue) / Math.max(1, maxValue - minValue))) * (height - padY * 2)
       }));
-      const first = points[0];
-      const last = points[points.length - 1];
-
       const gradient = ctx.createLinearGradient(0, 0, 0, height);
-      gradient.addColorStop(0, 'rgba(255,255,255,.32)');
-      gradient.addColorStop(1, 'rgba(255,255,255,0)');
+      gradient.addColorStop(0, options.fillColor || 'rgba(229,229,229,.24)');
+      gradient.addColorStop(1, 'rgba(229,229,229,0)');
       ctx.beginPath();
-      ctx.moveTo(first.x, height - padY);
-      points.forEach((p) => ctx.lineTo(p.x, p.y));
-      ctx.lineTo(last.x, height - padY);
+      ctx.moveTo(points[0].x, height - padY);
+      points.forEach((point) => ctx.lineTo(point.x, point.y));
+      ctx.lineTo(points[points.length - 1].x, height - padY);
       ctx.closePath();
       ctx.fillStyle = gradient;
       ctx.fill();
-
       ctx.beginPath();
-      points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-      ctx.strokeStyle = '#e5e5e5';
+      points.forEach((point, i) => (i ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)));
+      ctx.strokeStyle = options.lineColor || '#e5e5e5';
       ctx.lineWidth = 2.2;
       ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
       ctx.stroke();
-
+      const last = points[points.length - 1];
       ctx.beginPath();
       ctx.arc(last.x, last.y, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#e5e5e5';
+      ctx.fillStyle = options.lineColor || '#e5e5e5';
       ctx.fill();
+    }
+
+    function drawChart(canvasId, values) {
+      if (canvasId === 'cpuChart') {
+        drawUnifiedLineChart(canvasId, values, { minValue: 0, maxValue: 1, lineColor: '#e5e5e5', fillColor: 'rgba(229,229,229,.24)' });
+      } else {
+        drawUnifiedLineChart(canvasId, values, { minValue: 0, maxValue: 1, lineColor: '#f4f4f6', fillColor: 'rgba(244,244,246,.22)' });
+      }
+    }
+
+    function drawUptimeChart(canvasId, values) {
+      drawUnifiedLineChart(canvasId, values, { lineColor: '#d9d9df', fillColor: 'rgba(217,217,223,.22)' });
     }
 
     const chartObserver = new ResizeObserver(() => {
       drawChart('signalChart', signalHistory);
       drawChart('cpuChart', cpuHistory);
+      drawUptimeChart('uptimeChart', uptimeHistory);
     });
     chartObserver.observe($('signalChart'));
     chartObserver.observe($('cpuChart'));
+    chartObserver.observe($('uptimeChart'));
 
     function pushValue(history, value, max) {
       history.push(value);
       if (history.length > max) history.shift();
     }
 
-    function pushSignal(status) {
+    function pushSignal(status, serverHistory) {
       const pending = status === 'connecting' || status === 'reconnecting';
-      pushValue(signalHistory, status === 'connected' ? 1 : pending ? 0.5 : 0.08, SIGNAL_MAX);
+      // Prefer the history persisted by the server (survives restarts, shared
+      // by every tab); fall back to a local sample until it has data.
+      if (Array.isArray(serverHistory) && serverHistory.length) {
+        signalHistory.splice(0, signalHistory.length, ...serverHistory.slice(-SIGNAL_MAX));
+      } else {
+        pushValue(signalHistory, status === 'connected' ? 1 : pending ? 0.5 : 0.08, SIGNAL_MAX);
+      }
       drawChart('signalChart', signalHistory);
       $('signalLabel').textContent = status === 'connected' ? 'Connection stable' : pending ? 'Connecting...' : 'Disconnected';
       $('signalValue').textContent = status.toUpperCase();
@@ -179,7 +243,7 @@
       const color = STATUS_COLORS[status] || '#fa4384';
       
       
-      pushSignal(status);
+      pushSignal(status, data.history && data.history.signal);
 
       $('heroStatus').textContent = '';
       $('heroDot').style.color = color;
@@ -194,6 +258,7 @@
       if (badge) badge.className = 'badge ' + status;
       const badgeText = $('settingsBadgeText');
       if (badgeText) badgeText.textContent = status;
+      refreshHostUi(data);
     }
 
     async function loadStatus() {
@@ -201,6 +266,493 @@
         setStatusUi(await requestJson('/ssh/status'));
       } catch (_) {}
     }
+
+    // --- Multi-SSH: header switcher + Settings host list -----------------
+    let hostSwitching = false;
+
+    function hostDotColor(status) {
+      if (status === 'connected') return '#4ade80';
+      if (status === 'connecting' || status === 'reconnecting') return '#f59e0b';
+      return '#fa4384';
+    }
+
+    function hostById(id) {
+      return sshHosts.find((host) => host.id === id) || null;
+    }
+
+    function hostTitle(host) {
+      return host.label || host.SSH_HOST || 'SSH host';
+    }
+
+    function hostAddress(host) {
+      const port = Number(host.SSH_PORT) || 22;
+      return `${host.SSH_HOST || '-'}${port !== 22 ? ':' + port : ''}`;
+    }
+
+    // Pemilih opsi bergaya SweetAlert — pengganti dropdown native.
+    // Dipakai untuk Host profile (Settings) dan pemilih host panel Ports.
+    // Mengembalikan value terpilih, atau null batal/tutup.
+    function pickFromList({ title, options, current, emptyText }) {
+      if (!options || !options.length) {
+        return notifyError(title, emptyText || 'No SSH host yet.').then(() => null);
+      }
+      let picked = options.some((option) => option.value === current) ? current : '';
+      const list = options.map((option) => `
+        <button type="button" class="host-pick-option${option.value === picked ? ' active' : ''}" data-value="${esc(option.value)}">
+          <span>${esc(option.label)}</span>${option.value === picked ? '<i class="fa-solid fa-check"></i>' : ''}
+        </button>`).join('');
+      return Swal.fire({
+        title,
+        html: `<div class="host-pick-list">${list}</div>`,
+        background: '#19191e',
+        color: '#f4f4f6',
+        confirmButtonColor: '#b8b8b8',
+        customClass: { popup: 'host-pick-popup' },
+        confirmButtonText: 'Select',
+        showCancelButton: true,
+        cancelButtonText: 'Cancel',
+        preConfirm: () => {
+          if (!picked) {
+            Swal.showValidationMessage('Pilih salah satu host');
+            return false;
+          }
+          return picked;
+        },
+        didOpen: () => {
+          Swal.getPopup().querySelectorAll('.host-pick-option').forEach((button) => {
+            button.addEventListener('click', () => {
+              picked = button.dataset.value;
+              Swal.clickConfirm();
+            });
+          });
+        }
+      }).then((result) => (result && result.isConfirmed ? result.value : null));
+    }
+
+    // Called with every /ssh/status (and host CRUD) response: keeps the
+    // dropdown, the Settings host list and the profile selector in sync.
+    function refreshHostUi(data) {
+      if (!data || !Array.isArray(data.hosts)) return;
+      sshHosts = data.hosts;
+      const serverActive = data.hostId || (sshHosts.find((host) => host.active) || {}).id || '';
+      if (!sshHosts.length) {
+        activeHostId = '';
+        localStorage.removeItem('vyssh_active_host');
+      } else if (serverActive && serverActive !== activeHostId && !hostSwitching) {
+        activeHostId = serverActive;
+        localStorage.setItem('vyssh_active_host', activeHostId);
+      }
+      renderHostMenu();
+      renderHostProfileSelect();
+      // Sinkronkan dropdown pemilih host di panel Ports.
+      renderPortHostSelect();
+      const settingsPanel = $('panel-settings');
+      if (settingsPanel && settingsPanel.classList.contains('active')) renderHostHint();
+    }
+
+    function renderHostMenu() {
+      const active = hostById(activeHostId) || sshHosts.find((host) => host.active) || sshHosts[0] || null;
+      const label = $('hostSwitchLabel');
+      const sub = $('hostSwitchSub');
+      const dot = $('hostSwitchDot');
+      if (!label || !sub || !dot) return;
+      if (!active) {
+        label.textContent = 'No host';
+        sub.textContent = 'Add a server';
+        dot.style.background = '#fa4384';
+      } else {
+        const status = active.status || 'disconnected';
+        label.textContent = hostTitle(active);
+        sub.textContent = status === 'connected' ? hostAddress(active) : status;
+        dot.style.background = hostDotColor(status);
+      }
+      const count = $('hostMenuCount');
+      if (count) count.textContent = String(sshHosts.length);
+
+      const list = $('hostMenuList');
+      if (!list) return;
+      if (!sshHosts.length) {
+        list.innerHTML = '<div class="host-menu-empty">No SSH host yet. Add your first server.</div>';
+        return;
+      }
+      list.innerHTML = sshHosts.map((host) => {
+        const status = host.status || 'disconnected';
+        const isActive = host.id === activeHostId;
+        const busy = hostActionBusy ? ' disabled' : '';
+        return `<div class="host-row${isActive ? ' active' : ''}" data-host="${esc(host.id)}" role="option" aria-selected="${isActive}">
+          <span class="host-row-dot" style="background:${hostDotColor(status)}"></span>
+          <span class="host-row-copy">
+            <strong>${esc(hostTitle(host))}</strong>
+          </span>
+          <span class="host-row-actions">
+            <button class="host-row-btn" data-act="toggle" title="${status === 'connected' ? 'Disconnect' : 'Connect'}"${busy}><i class="fa-solid ${status === 'connected' ? 'plug-circle-xmark' : 'plug'}"></i></button>
+            <button class="host-row-btn" data-act="edit" title="Edit host"${busy}><i class="fa-solid fa-pen"></i></button>
+            <button class="host-row-btn host-row-danger" data-act="delete" title="Delete host"${busy}><i class="fa-solid fa-trash"></i></button>
+          </span>
+        </div>`;
+      }).join('');
+    }
+
+    // Render pilihan host di tombol trigger SweetAlert (untuk Host profile & Ports).
+    // Setiap host dijadikan opsi di dalam SweetAlert saat tombol diklik.
+    function renderHostPickTrigger(selectId) {
+      const select = $(selectId);
+      if (!select) return;
+      const current = select.value || (selectId === 'setHostProfile' ? currentEditingHostId() : '');
+      const hostOptions = sshHosts.map((host) => ({
+        value: host.id,
+        label: hostTitle(host)
+      }));
+      const isNewProfile = selectId === 'setHostProfile' && current === NEW_HOST;
+      const wanted = hostOptions.some((h) => h.value === current)
+        ? current
+        : (!isNewProfile && sshHosts.length ? sshHosts[0].id : '');
+      const labelText = wanted ? hostById(wanted) ? hostTitle(hostById(wanted)) : 'Select host' : 'No host yet';
+      select.value = wanted;
+      const label = select.querySelector('.host-pick-value') || select.nextElementSibling?.querySelector('.host-pick-value');
+      if (label) label.textContent = labelText;
+      // Simpan data option untuk dibaca picker
+      select.dataset.pickOptions = JSON.stringify(hostOptions);
+    }
+
+    function renderHostProfileSelect() {
+      const profile = $('setHostProfile');
+      if (!profile) return;
+      const editing = currentEditingHostId();
+      profile.value = editing === NEW_HOST ? '' : editing;
+      renderHostPickTrigger('setHostProfile');
+    }
+
+    // Small live status line under the profile selector in SSH Server.
+    function renderHostHint() {
+      const hint = $('setHostHint');
+      const text = $('setHostHintText');
+      if (!hint || !text) return;
+      const editing = currentEditingHostId();
+      if (editing === NEW_HOST) {
+        hint.hidden = true;
+        return;
+      }
+      const host = hostById(editing);
+      hint.hidden = false;
+      const status = host ? (host.status || 'disconnected') : 'disconnected';
+      const dot = hint.querySelector('.dot-status');
+      if (dot) dot.className = 'dot-status ' + status;
+      text.textContent = host
+        ? `${hostTitle(host)} · ${hostAddress(host)} · ${status}${host.id === activeHostId ? ' · active' : ''}`
+        : 'Host not found';
+    }
+
+    async function runHostAction(id, action, button) {
+      if (hostActionBusy) return;
+      hostActionBusy = true;
+      if (button) button.disabled = true;
+      try {
+        const data = await requestJson(`/api/hosts/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+        if (!data.ok) throw new Error(data.message || `Failed to ${action} host`);
+        refreshHostUi(data);
+        if (data.status) setStatusUi({ ...data.status, hosts: data.hosts, hostId: id });
+        if (action === 'connect' && id === activeHostId) await connectTerminal(true).catch(() => {});
+        await notify({ icon: data.ok ? 'success' : 'info', title: '', text: data.message || 'Done', timer: 1400, showConfirmButton: false });
+      } catch (e) {
+        await notifyError('Host action failed', e.message);
+      } finally {
+        hostActionBusy = false;
+        if (button) button.disabled = false;
+        renderHostMenu();
+        const settingsPanel = $('panel-settings');
+        if (settingsPanel && settingsPanel.classList.contains('active')) renderHostHint();
+      }
+    }
+
+    async function toggleHostConnection(id, button) {
+      const host = hostById(id);
+      if (!host) return;
+      const status = host.status || 'disconnected';
+      await runHostAction(id, status === 'connected' ? 'disconnect' : 'connect', button);
+    }
+
+    async function activateHost(id) {
+      if (!id || id === activeHostId) { closeHostMenu(); return; }
+      hostSwitching = true;
+      const previous = activeHostId;
+      activeHostId = id;
+      localStorage.setItem('vyssh_active_host', activeHostId);
+      try {
+        const data = await requestJson(`/api/hosts/${encodeURIComponent(id)}/activate`, { method: 'POST' });
+        if (!data.ok) throw new Error(data.message || 'Failed to switch host');
+        refreshHostUi(data);
+        await onHostSwitched();
+      } catch (e) {
+        activeHostId = previous;
+        localStorage.setItem('vyssh_active_host', activeHostId);
+        await notifyError('Failed to switch host', e.message);
+      } finally {
+        hostSwitching = false;
+        closeHostMenu();
+        renderHostMenu();
+      }
+    }
+
+    // Everything the dashboard shows belongs to one host: after a switch the
+    // terminal, ports, system info and settings are reloaded for the new one.
+    async function onHostSwitched() {
+      // Everything the dashboard shows (terminal included) follows the
+      // host picked in the header dropdown.
+      activeTerminalSessionId = localStorage.getItem(terminalSessionStoreKey()) || '';
+      terminalSessionChoices = [];
+      lastTermError = '';
+      try { term?.reset(); } catch (_) {}
+      renderHostMenu();
+      await connectTerminal(true).catch(() => {});
+      loadSystem();
+      if ($('panel-ports').classList.contains('active')) loadPorts();
+      if ($('panel-settings').classList.contains('active')) await loadSettings();
+      loadStatus();
+    }
+
+    async function removeHost(id) {
+      const host = hostById(id);
+      if (!host) return;
+      const wasActive = id === activeHostId;
+      const result = await notify({
+        icon: 'warning',
+        title: `Delete ${hostTitle(host)}?`,
+        text: 'Its SSH connection and terminal sessions on this server will be stopped. Other hosts keep running.',
+        showCancelButton: true,
+        confirmButtonText: 'Delete host',
+        cancelButtonText: 'Cancel',
+        confirmButtonColor: '#e11d48'
+      });
+      if (!result.isConfirmed) return;
+      hostActionBusy = true;
+      try {
+        const data = await requestJson(`/api/hosts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (!data.ok) throw new Error(data.message || 'Failed to delete host');
+        refreshHostUi(data);
+        if (wasActive) await onHostSwitched();
+        else {
+          renderHostMenu();
+          if ($('panel-settings').classList.contains('active')) renderHostHint();
+        }
+        await notify({ icon: 'success', title: 'Host removed', text: data.message || '', timer: 1400, showConfirmButton: false });
+      } catch (e) {
+        await notifyError('Failed to delete host', e.message);
+      } finally {
+        hostActionBusy = false;
+      }
+    }
+
+    function closeHostMenu() {
+      hostMenuOpen = false;
+      $('hostMenu')?.classList.add('hidden');
+      $('hostSwitchBtn')?.setAttribute('aria-expanded', 'false');
+    }
+
+    function toggleHostMenu() {
+      hostMenuOpen = !hostMenuOpen;
+      $('hostMenu')?.classList.toggle('hidden', !hostMenuOpen);
+      $('hostSwitchBtn')?.setAttribute('aria-expanded', String(hostMenuOpen));
+    }
+
+    function startAddHost() {
+      closeHostMenu();
+      showHostFormSweetAlert(null);
+    }
+
+    function startEditHost(id) {
+      closeHostMenu();
+      showHostFormSweetAlert(hostById(id));
+    }
+
+    // Form tambah / edit host via SweetAlert — desain lebih rapi dan
+    // tidak perlu pindah tab ke Settings.
+    async function showHostFormSweetAlert(host) {
+      const isNew = !host;
+      const noAuth = isNew ? false : String(host.SSH_NO_AUTH).toLowerCase() === 'true';
+
+      const { value, dismiss } = await Swal.fire({
+        title: isNew ? 'Add SSH Host' : 'Edit SSH Host',
+        html: `
+          <div class="host-form">
+            <div class="host-form-field">
+              <div class="host-form-field-head"><label class="host-form-label" for="swalHostLabel">Label</label><span class="host-form-range">Optional</span></div>
+              <input id="swalHostLabel" class="host-form-input" type="text" placeholder="My VPS · production" value="${esc(host?.label || '')}">
+            </div>
+            <div class="host-form-field">
+              <div class="host-form-field-head"><label class="host-form-label" for="swalHostAddr">Host</label><span class="host-form-range">Required</span></div>
+              <input id="swalHostAddr" class="host-form-input" type="text" placeholder="hostname or IP" value="${esc(host?.SSH_HOST || '')}">
+            </div>
+            <div class="host-form-row">
+              <div class="host-form-field">
+                <div class="host-form-field-head"><label class="host-form-label" for="swalHostPort">Port</label></div>
+                <input id="swalHostPort" class="host-form-input" type="number" min="1" max="65535" inputmode="numeric" placeholder="22" value="${esc(String(host?.SSH_PORT || '22'))}">
+              </div>
+              <div class="host-form-field">
+                <div class="host-form-field-head"><label class="host-form-label" for="swalHostUser">Username / Token</label><span class="host-form-range">Required</span></div>
+                <input id="swalHostUser" class="host-form-input" type="text" placeholder="username or token" value="${esc(host?.SSH_USERNAME || '')}">
+              </div>
+            </div>
+            <div class="host-form-field">
+              <div class="host-form-field-head"><label class="host-form-label" for="swalHostPass">Password</label><span class="host-form-range">Optional</span></div>
+              <input id="swalHostPass" class="host-form-input" type="password" placeholder="your password" value="${esc(host?.SSH_PASSWORD || '')}">
+            </div>
+            <div class="host-form-field">
+              <div class="host-form-field-head"><label class="host-form-label" for="swalHostKey">Private Key Path</label><span class="host-form-range">Optional</span></div>
+              <input id="swalHostKey" class="host-form-input" type="text" placeholder="/root/.ssh/id_rsa" value="${esc(host?.SSH_PRIVATE_KEY_PATH || '')}">
+            </div>
+            <label class="host-form-check">
+              <input id="swalHostNoAuth" type="checkbox" ${noAuth ? 'checked' : ''}>
+              <span><strong>No Auth</strong><small>Use this when the service accepts a token as the username.</small></span>
+            </label>
+          </div>`,
+        background: '#19191e',
+        color: '#f4f4f6',
+        confirmButtonColor: '#b8b8b8',
+        customClass: {
+          popup: 'host-form-popup',
+          title: 'host-form-swal-title',
+          htmlContainer: 'host-form-swal-html',
+          actions: 'host-form-swal-actions'
+        },
+        confirmButtonText: isNew ? 'Add Host' : 'Save',
+        showCancelButton: true,
+        cancelButtonText: 'Cancel',
+        allowOutsideClick: false,
+        didOpen: () => {
+          const noAuthEl = document.getElementById('swalHostNoAuth');
+          const passEl = document.getElementById('swalHostPass');
+          const keyEl = document.getElementById('swalHostKey');
+          const sync = () => {
+            const checked = noAuthEl.checked;
+            passEl.disabled = checked;
+            keyEl.disabled = checked;
+          };
+          noAuthEl.addEventListener('change', sync);
+          sync();
+        },
+        preConfirm: () => {
+          const label = document.getElementById('swalHostLabel').value.trim();
+          const addr = document.getElementById('swalHostAddr').value.trim();
+          const port = Number(document.getElementById('swalHostPort').value);
+          const user = document.getElementById('swalHostUser').value.trim();
+          const pass = document.getElementById('swalHostPass').value;
+          const key = document.getElementById('swalHostKey').value.trim();
+          const na = document.getElementById('swalHostNoAuth').checked;
+          if (!addr) { Swal.showValidationMessage('Host wajib diisi'); return false; }
+          if (!user) { Swal.showValidationMessage('Username / token wajib diisi'); return false; }
+          if (!Number.isInteger(port) || port < 1 || port > 65535) {
+            Swal.showValidationMessage('Port harus antara 1 dan 65535');
+            return false;
+          }
+          return {
+            label,
+            SSH_HOST: addr,
+            SSH_PORT: port,
+            SSH_USERNAME: user,
+            SSH_PASSWORD: pass,
+            SSH_PRIVATE_KEY_PATH: key,
+            SSH_NO_AUTH: na ? 'true' : 'false'
+          };
+        }
+      });
+      if (dismiss || !value) return;
+
+      // Proses simpan / tambah host.
+      Swal.fire({
+        title: isNew ? 'Menambahkan host…' : 'Menyimpan host…',
+        showConfirmButton: false,
+        showCancelButton: false,
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        background: '#19191e',
+        color: '#f4f4f6',
+        didOpen: () => { try { Swal.showLoading(); } catch (_) {} }
+      });
+
+      try {
+        let data;
+        if (isNew) {
+          data = await requestJson('/api/hosts', jsonPost({ ...value, connect: true }));
+          if (!data.ok) throw new Error(data.message || 'Failed to add host');
+          if (data.host && data.host.id) editingHostId = data.host.id;
+          if (!activeHostId && data.activeHostId) {
+            activeHostId = data.activeHostId;
+            localStorage.setItem('vyssh_active_host', activeHostId);
+          }
+        } else {
+          editingHostId = host.id;
+          data = await requestJson(`/api/hosts/${encodeURIComponent(host.id)}`, jsonPost({ ...value, connect: true }));
+          if (!data.ok) throw new Error(data.message || 'Failed to save host');
+        }
+        refreshHostUi(data);
+        if (data.status) setStatusUi({ ...data.status, hosts: data.hosts, hostId: data.hostId || activeHostId });
+        // Sinkronkan form Settings bila sedang terbuka.
+        if ($('panel-settings').classList.contains('active')) {
+          renderHostProfileSelect();
+          renderHostHint();
+          fillHostForm(hostById(editingHostId) || null);
+        }
+        await notify({
+          icon: 'success',
+          title: isNew ? 'Host added' : 'Host saved',
+          text: data.message || (isNew ? 'Host added, connecting...' : 'Host saved.'),
+          timer: 1800,
+          showConfirmButton: false
+        });
+      } catch (e) {
+        await notifyError(isNew ? 'Failed to add host' : 'Failed to save host', e.message);
+      } finally {
+        try { Swal.close(); } catch (_) {}
+      }
+    }
+
+    function fillHostForm(host) {
+      const isNew = !host;
+      $('setHostLabel').value = isNew ? '' : (host.label || '');
+      $('setHost').value = isNew ? '' : (host.SSH_HOST || '');
+      $('setPort').value = isNew ? '22' : (host.SSH_PORT || '22');
+      $('setUser').value = isNew ? '' : (host.SSH_USERNAME || '');
+      $('setPass').value = isNew ? '' : (host.SSH_PASSWORD || '');
+      $('setKeyPath').value = isNew ? '' : (host.SSH_PRIVATE_KEY_PATH || '');
+      $('setNoAuth').checked = isNew ? false : String(host.SSH_NO_AUTH).toLowerCase() === 'true';
+      $('sshServerTitle').textContent = isNew ? 'New SSH host' : 'SSH Server';
+      syncNoAuthUi();
+    }
+
+    $('hostSwitchBtn')?.addEventListener('click', (event) => { event.stopPropagation(); toggleHostMenu(); });
+    $('hostMenuAdd')?.addEventListener('click', () => startAddHost());
+    $('hostMenuList')?.addEventListener('click', (event) => {
+      const row = event.target.closest('.host-row');
+      if (!row) return;
+      const button = event.target.closest('[data-act]');
+      const id = row.dataset.host;
+      if (!button) { activateHost(id); return; }
+      const act = button.dataset.act;
+      if (act === 'toggle') toggleHostConnection(id, button);
+      else if (act === 'edit') startEditHost(id);
+      else if (act === 'delete') removeHost(id);
+    });
+    document.addEventListener('click', (event) => {
+      if (hostMenuOpen && !$('hostSwitch')?.contains(event.target)) closeHostMenu();
+    });
+    $('setNewHostBtn')?.addEventListener('click', () => startAddHost());
+    $('setHostProfile')?.addEventListener('click', async () => {
+      const optionsRaw = $('setHostProfile').dataset.pickOptions;
+      const options = optionsRaw ? JSON.parse(optionsRaw) : sshHosts.map((host) => ({ value: host.id, label: hostTitle(host) }));
+      const current = $('setHostProfile').value || '';
+      const picked = await pickFromList({
+        title: 'Select SSH Host profile',
+        options,
+        current,
+        emptyText: 'Add an SSH host before selecting a profile.'
+      });
+      if (!picked) return;
+      editingHostId = picked;
+      fillHostForm(hostById(editingHostId));
+      renderHostProfileSelect();
+      renderHostHint();
+    });
 
     async function loadSystem() {
       try {
@@ -210,7 +762,23 @@
         
         const sysIp = data.ip || data.host?.ip || data.host?.publicIp || (data.host?.ips || [])[0] || '-';
         if ($('sysHost')) $('sysHost').textContent = sysIp;
-        $('sysUptime').textContent = data.uptime?.text || (data.uptime?.seconds != null ? data.uptime.seconds + 's' : '-');
+        const uptimeSeconds = Number(data.uptime?.seconds);
+        const uptimeText = data.uptime?.text || (Number.isFinite(uptimeSeconds) ? formatUptime(uptimeSeconds) : '-');
+        $('sysUptime').textContent = uptimeText;
+        if (Number.isFinite(uptimeSeconds) && uptimeSeconds >= 0) {
+          const serverUptime = data.history && data.history.uptime;
+          if (Array.isArray(serverUptime) && serverUptime.length) {
+            uptimeHistory.splice(0, uptimeHistory.length, ...serverUptime.slice(-30));
+          } else {
+            pushValue(uptimeHistory, uptimeSeconds, 30);
+          }
+          drawUptimeChart('uptimeChart', uptimeHistory);
+          $('uptimeValue').textContent = formatUptime(uptimeSeconds);
+          $('uptimeModel').textContent = uptimeText;
+        } else {
+          $('uptimeValue').textContent = '-';
+          $('uptimeModel').textContent = 'Uptime unavailable';
+        }
 
         const cpu = data.cpu || {};
         const gpu = (data.gpus || [])[0];
@@ -218,7 +786,14 @@
         const hasUsage = cpu.usagePercent != null;
         const usage = hasUsage ? Math.round(cpu.usagePercent) : 0;
         $('procTitle').textContent = !cpu.model && gpuName ? 'GPU' : 'CPU';
-        pushValue(cpuHistory, Math.max(0, Math.min(100, Number(usage) || 0)) / 100, CPU_MAX);
+        // Same as the signal chart: use the persisted server history when it
+        // exists, otherwise keep sampling locally until it does.
+        const serverCpu = data.history && data.history.cpu;
+        if (Array.isArray(serverCpu) && serverCpu.length) {
+          cpuHistory.splice(0, cpuHistory.length, ...serverCpu.slice(-CPU_MAX));
+        } else {
+          pushValue(cpuHistory, Math.max(0, Math.min(100, Number(usage) || 0)) / 100, CPU_MAX);
+        }
         drawChart('cpuChart', cpuHistory);
         $('cpuUsageText').textContent = hasUsage ? usage + '%' : '-';
         $('cpuModel').textContent = [cpu.model || gpuName || 'Processor', cpu.cores ? cpu.cores + ' cores' : ''].filter(Boolean).join(' • ');
@@ -240,6 +815,357 @@
           : 'Disk not detected';
       } catch (_) {}
     }
+
+    let geoMap = null;
+    let geoMapLayer = null;
+    let geoSignalTimers = [];
+    let geoLastData = null;
+    let geoMapHasFit = false;
+    let geoDashBusy = false;
+
+    function ensureGeoMap() {
+      if (geoMap) return geoMap;
+      if (!window.L) return null;
+      geoMap = L.map('geoMap', { scrollWheelZoom: false }).setView([18, 0], 2);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 19
+      }).addTo(geoMap);
+      geoMapLayer = L.layerGroup().addTo(geoMap);
+      return geoMap;
+    }
+
+    function validGeoLocation(location) {
+      return location && Number.isFinite(Number(location.latitude)) && Number.isFinite(Number(location.longitude)) &&
+        Math.abs(Number(location.latitude)) <= 90 && Math.abs(Number(location.longitude)) <= 180;
+    }
+
+    function geoLocationName(location) {
+      return [location?.city, location?.region, location?.country].filter(Boolean).join(', ') || 'Approximate location';
+    }
+
+    function geoPopup(label, ip, location, status) {
+      const content = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = label;
+      const address = document.createElement('div');
+      address.textContent = ip || 'Public IP unavailable';
+      const place = document.createElement('div');
+      place.textContent = geoLocationName(location);
+      const state = document.createElement('div');
+      state.textContent = status;
+      content.append(name, address, place, state);
+      return content;
+    }
+
+    function renderGeoDashMap(data) {
+      const map = ensureGeoMap();
+      if (!map) {
+        $('geoMapCaption').textContent = 'Map library failed to load';
+        return 0;
+      }
+      geoMapLayer.clearLayers();
+      geoSignalTimers.forEach((timer) => clearInterval(timer));
+      geoSignalTimers = [];
+      const origin = data.origin || {};
+      const originLocation = validGeoLocation(origin.location) ? origin.location : null;
+      const hosts = Array.isArray(data.hosts) ? data.hosts : [];
+      const mappedHosts = hosts.filter((host) => validGeoLocation(host.location));
+      const coordinates = [];
+
+      if (originLocation) {
+        const point = [Number(originLocation.latitude), Number(originLocation.longitude)];
+        coordinates.push(point);
+        L.circleMarker(point, {
+          radius: 8,
+          color: '#f4f4f6',
+          weight: 2,
+          fillColor: '#b8b8bd',
+          fillOpacity: 0.95
+        }).bindPopup(geoPopup('This device', origin.publicIp || origin.ip, originLocation, `Local IP: ${(origin.localIps || []).join(', ') || 'Unavailable'}`)).addTo(geoMapLayer);
+      }
+
+      mappedHosts.forEach((host) => {
+        const location = host.location;
+        const point = [Number(location.latitude), Number(location.longitude)];
+        coordinates.push(point);
+        if (host.status === 'connected' && originLocation) {
+          const originPoint = [Number(originLocation.latitude), Number(originLocation.longitude)];
+          L.polyline([originPoint, point], {
+            color: '#d9d9df',
+            weight: 1.4,
+            opacity: 0.22
+          }).addTo(geoMapLayer);
+          L.polyline([originPoint, point], {
+            color: '#f4f4f6',
+            weight: 2.2,
+            opacity: 0.9,
+            dashArray: '2 14',
+            className: 'geo-signal-line'
+          }).addTo(geoMapLayer);
+
+          const signal = L.circleMarker(originPoint, {
+            radius: 3.2,
+            color: '#ffffff',
+            weight: 1,
+            fillColor: '#e5e5e5',
+            fillOpacity: 1,
+            className: 'geo-signal-dot'
+          }).addTo(geoMapLayer);
+          let progress = 0;
+          const direction = Math.max(0.012, 1 / Math.max(16, Math.abs(point[0] - originPoint[0]) * 16 + Math.abs(point[1] - originPoint[1]) * 8));
+          const timer = setInterval(() => {
+            progress = (progress + direction) % 1;
+            const eased = 0.5 - Math.cos(Math.PI * progress) / 2;
+            signal.setLatLng([
+              originPoint[0] + (point[0] - originPoint[0]) * eased,
+              originPoint[1] + (point[1] - originPoint[1]) * eased
+            ]);
+          }, 50);
+          geoSignalTimers.push(timer);
+        }
+        L.circleMarker(point, {
+          radius: 7,
+          color: host.status === 'connected' ? '#f4f4f6' : '#a4a4aa',
+          weight: 2,
+          fillColor: host.status === 'connected' ? '#d9d9df' : '#77777d',
+          fillOpacity: 0.92
+        }).bindPopup(geoPopup(host.label, host.ip, location, host.status)).addTo(geoMapLayer);
+      });
+
+      if (coordinates.length && (!geoMapHasFit || coordinates.some((point) => !map.getBounds().contains(point)))) {
+        if (coordinates.length === 1) map.setView(coordinates[0], 4);
+        else map.fitBounds(L.latLngBounds(coordinates).pad(0.18), { maxZoom: 5 });
+        geoMapHasFit = true;
+      }
+      const mappedPaths = originLocation ? hosts.filter((host) => host.status === 'connected' && validGeoLocation(host.location)).length : 0;
+      const originSummary = origin.country ? `${origin.country} · ${origin.publicIp || origin.ip || 'public IP unavailable'}` : 'Device location unavailable';
+      const localSummary = (origin.localIps || []).length ? ` · local ${origin.localIps.join(', ')}` : '';
+      $('geoMapCaption').textContent = `${originSummary}${localSummary} · ${mappedHosts.length} host locations · ${mappedPaths} active SSH paths`;
+      requestAnimationFrame(() => map.invalidateSize());
+      return mappedHosts.length;
+    }
+
+    function renderGeoDashHosts(hosts, updatedAt) {
+      const list = $('geoHostList');
+      if (!hosts.length) {
+        list.innerHTML = '<div class="geodash-empty">No SSH profiles configured.</div>';
+        return;
+      }
+      list.innerHTML = `<table class="geodash-host-table">
+        <thead><tr><th>Host</th><th>Last attempt</th><th>Country</th><th>Status</th><th>IP</th></tr></thead>
+        <tbody>${hosts.map((host) => {
+          const state = host.status === 'connected' ? 'connected' : ['connecting', 'reconnecting'].includes(host.status) ? 'pending' : 'disconnected';
+          const stamp = host.connectedAt ? new Date(host.connectedAt) : new Date(updatedAt);
+          const lastAttempt = Number.isNaN(stamp.getTime()) ? '-' : stamp.toLocaleString([], { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
+          const country = host.country || host.location?.country || 'Unknown';
+          return `<tr>
+            <td><div class="geodash-host-name"><i class="geodash-host-state ${state}"></i><strong title="${esc(host.label)}">${esc(host.label)}</strong></div><span class="geo-table-address">${esc(host.address || 'Address unavailable')}</span></td>
+            <td><span class="geo-table-ip">${esc(lastAttempt)}</span></td>
+            <td><span class="geo-table-ip" title="${esc(country)}">${esc(country)}</span></td>
+            <td><span class="geodash-matrix-status">${esc(host.status)}</span></td>
+            <td><span class="geo-table-ip" title="${esc(host.ip || 'Public IP unavailable')}">${esc(host.ip || '-')}</span></td>
+          </tr>`;
+        }).join('')}</tbody></table>`;
+    }
+
+    function setupCanvas(canvas) {
+      if (!canvas) return null;
+      const dpr = window.devicePixelRatio || 1;
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (width < 10 || height < 10) return null;
+      if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      return { ctx, width, height };
+    }
+
+    function renderGeoActivity(hosts) {
+      const prepared = setupCanvas($('geoActivityChart'));
+      if (!prepared) return;
+      const { ctx, width, height } = prepared;
+      const pad = { left: 38, right: 12, top: 14, bottom: 24 };
+
+      ctx.strokeStyle = 'rgba(229,229,229,.10)';
+      ctx.lineWidth = 1;
+      ['Disconnected','Connecting','Connected'].forEach((label, index) => {
+        const y = pad.top + ((height - pad.top - pad.bottom) / 2) * index;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
+        ctx.fillStyle = '#9a9aa2'; ctx.font = '8.5px monospace'; ctx.textAlign = 'right';
+        ctx.fillText(index === 0 ? '100' : index === 1 ? '50' : '0', pad.left - 7, y + 3);
+      });
+
+      const palette = ['#f4f4f6','#c9c9cf','#a4a4aa','#dedee2','#8d8d94','#b8b8bd'];
+      hosts.forEach((host, hostIndex) => {
+        const samples = (host.activity || host.history || []).slice(-40);
+        if (!samples.length) return;
+        const points = samples.map((value, index) => ({
+          x: pad.left + (index / Math.max(1, samples.length - 1)) * (width - pad.left - pad.right),
+          y: pad.top + (1 - Math.max(0, Math.min(1, value))) * (height - pad.top - pad.bottom)
+        }));
+        const color = palette[hostIndex % palette.length];
+
+        const gradient = ctx.createLinearGradient(0, pad.top, 0, height - pad.bottom);
+        gradient.addColorStop(0, color + '55');
+        gradient.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, height - pad.bottom);
+        points.forEach((point) => ctx.lineTo(point.x, point.y));
+        ctx.lineTo(points[points.length - 1].x, height - pad.bottom);
+        ctx.closePath();
+        ctx.fillStyle = gradient;
+        ctx.fill();
+
+        ctx.beginPath();
+        points.forEach((point, index) => (index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)));
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        const last = points[points.length - 1];
+        ctx.beginPath(); ctx.arc(last.x, last.y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = color; ctx.fill();
+        ctx.strokeStyle = '#151519'; ctx.lineWidth = 1.5; ctx.stroke();
+      });
+
+      ctx.fillStyle = '#9a9aa2'; ctx.font = '8.5px monospace'; ctx.textAlign = 'left';
+      ctx.fillText('Persisted activity history', pad.left, height - 7);
+    }
+
+    function aggregate(items, key) {
+      const counts = new Map();
+      items.forEach((item) => { const name = String(key(item) || 'Unknown'); counts.set(name, (counts.get(name) || 0) + 1); });
+      return Array.from(counts, ([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+    }
+
+    function renderPie(canvasId, legendId, items) {
+      const canvas = $(canvasId);
+      const prepared = setupCanvas(canvas);
+      const legend = $(legendId);
+      if (!prepared) return;
+      const { ctx, width, height } = prepared;
+      if (!items.length) { legend.innerHTML = '<span>No data</span>'; return; }
+      const palette = ['#f4f4f6','#d1d1d6','#adadb3','#e5e5e8','#8f8f95','#c1c1c6','#b0b0b5','#dedee1','#9a9aa0','#cacacf','#7f7f85','#eeeeef'];
+      const cx = width / 2, cy = height / 2, radius = Math.min(width, height) * 0.43;
+      const total = items.reduce((sum, item) => sum + item.value, 0);
+      let start = -Math.PI / 2;
+      const legendRows = [];
+      items.slice(0, 12).forEach((item, index) => {
+        const angle = (item.value / total) * Math.PI * 2;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, radius, start, start + angle); ctx.closePath();
+        ctx.fillStyle = palette[index % palette.length]; ctx.fill(); start += angle;
+        legendRows.push(`<span><i style="background:${palette[index % palette.length]}"></i><em>${esc(item.name)}</em><b>${item.value}</b></span>`);
+      });
+      legend.innerHTML = legendRows.join('');
+    }
+
+    let deviceAddressCache = null;
+
+    async function getDevicePublicIp() {
+      try {
+        const response = await fetch('https://api.ipify.org?format=json', { cache: 'no-store' });
+        if (!response.ok) return '';
+        const data = await response.json();
+        return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(data.ip || '') ? data.ip : '';
+      } catch (_) {
+        return '';
+      }
+    }
+
+    async function getDeviceLocalIps() {
+      if (!window.RTCPeerConnection) return [];
+      return await new Promise((resolve) => {
+        const ips = new Set();
+        let peer = null;
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          try { peer?.close(); } catch (_) {}
+          resolve(Array.from(ips));
+        };
+        try {
+          peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+          peer.createDataChannel('vyssh-address-check');
+          peer.onicecandidate = (event) => {
+            if (!event.candidate) { finish(); return; }
+            const match = event.candidate.candidate.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
+            if (!match) return;
+            const ip = match[0];
+            const octets = ip.split('.').map(Number);
+            const privateIp = octets[0] === 10 || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) || (octets[0] === 192 && octets[1] === 168) || (octets[0] === 169 && octets[1] === 254);
+            if (privateIp) ips.add(ip);
+          };
+          peer.createOffer().then((offer) => peer.setLocalDescription(offer)).catch(finish);
+          setTimeout(finish, 1200);
+        } catch (_) {
+          finish();
+        }
+      });
+    }
+
+    async function getDeviceAddresses() {
+      if (deviceAddressCache) return deviceAddressCache;
+      const [publicIp, localIps] = await Promise.all([getDevicePublicIp(), getDeviceLocalIps()]);
+      deviceAddressCache = { publicIp, localIps };
+      return deviceAddressCache;
+    }
+
+    async function loadGeoDash() {
+      if (geoDashBusy) return;
+      geoDashBusy = true;
+      const refreshButton = $('geoRefreshBtn');
+      if (refreshButton) refreshButton.disabled = true;
+      try {
+        const addresses = await getDeviceAddresses();
+        const query = new URLSearchParams();
+        if (addresses.publicIp) query.set('publicIp', addresses.publicIp);
+        if (addresses.localIps.length) query.set('localIps', addresses.localIps.join(','));
+        const data = await requestJson('/api/geodash' + (query.size ? `?${query}` : '')); 
+        if (!data.ok) throw new Error(data.message || 'Failed to load GeoDash data');
+        geoLastData = data;
+        const hosts = Array.isArray(data.hosts) ? data.hosts : [];
+        const connectedCount = hosts.filter((host) => host.status === 'connected').length;
+        $('geoConnectedCount').textContent = String(connectedCount);
+        $('geoHostCount').textContent = String(hosts.length);
+        $('geoMappedCount').textContent = String(renderGeoDashMap(data));
+        $('geoUpdated').textContent = `Updated ${new Date(data.updatedAt || Date.now()).toLocaleTimeString()}`;
+        renderGeoDashHosts(hosts, data.updatedAt);
+        renderGeoActivity(hosts);
+        renderPie('geoCountryPie', 'geoCountryLegend', aggregate(hosts, (host) => host.country || host.location?.country || 'Unknown'));
+        renderPie('geoHostPie', 'geoHostLegend', aggregate(hosts, (host) => host.label));
+      } catch (error) {
+        $('geoUpdated').textContent = 'Update failed';
+        $('geoMapCaption').textContent = error.message || 'Unable to load GeoDash data';
+      } finally {
+        geoDashBusy = false;
+        if (refreshButton) refreshButton.disabled = false;
+      }
+    }
+
+    $('geoRefreshBtn')?.addEventListener('click', loadGeoDash);
+    if (window.ResizeObserver) {
+      const geoChartObserver = new ResizeObserver(() => {
+        if (!geoLastData || !$('panel-geodash')?.classList.contains('active')) return;
+        const hosts = Array.isArray(geoLastData.hosts) ? geoLastData.hosts : [];
+        renderGeoActivity(hosts);
+        renderPie('geoCountryPie', 'geoCountryLegend', aggregate(hosts, (host) => host.country || host.location?.country || 'Unknown'));
+        renderPie('geoHostPie', 'geoHostLegend', aggregate(hosts, (host) => host.label));
+      });
+      ['geoActivityChart', 'geoCountryPie', 'geoHostPie'].forEach((id) => {
+        if ($(id)) geoChartObserver.observe($(id));
+      });
+    }
+    setInterval(() => {
+      if ($('panel-geodash')?.classList.contains('active')) loadGeoDash();
+    }, 30000);
 
     function sendResize() {
       if (ws && ws.readyState === 1 && term) ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
@@ -297,7 +1223,7 @@
       }
       let status;
       try {
-        const res = await fetch('/ssh/status');
+        const res = await fetch(withHost('/ssh/status'));
         status = await res.json();
       } catch (_) {
         setTermStatus('Failed to check SSH status', '#ef4444');
@@ -334,6 +1260,7 @@
       }
       const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
       const query = new URLSearchParams({ sessionId: activeTerminalSessionId });
+      if (activeHostId) query.set('hostId', activeHostId);
       if (options.reset) query.set('reset', '1');
       const socket = new WebSocket(`${protocol}://${location.host}/ws/terminal?${query}`);
       ws = socket;
@@ -361,7 +1288,7 @@
 
         if (notConfigured || !autoRetry) return;
 
-        fetch('/ssh/status').then(async (r) => {
+        fetch(withHost('/ssh/status')).then(async (r) => {
           try {
             const st = await r.json();
             if (st.status === 'connected') {
@@ -400,13 +1327,13 @@
       const sessionName = activeSession ? activeSession.name : 'Select session';
       $('termSessionsBtn').title = `Active session: ${sessionName} · Manage sessions`;
       $('termSessionsBtn').setAttribute('aria-label', `Select a terminal session; active: ${sessionName}`);
-      localStorage.setItem('vyssh_terminal_session', activeTerminalSessionId);
+      localStorage.setItem(terminalSessionStoreKey(), activeTerminalSessionId);
     }
 
     async function switchTerminalSession(sessionId) {
       if (!sessionId || sessionId === activeTerminalSessionId) return;
       activeTerminalSessionId = sessionId;
-      localStorage.setItem('vyssh_terminal_session', activeTerminalSessionId);
+      localStorage.setItem(terminalSessionStoreKey(), activeTerminalSessionId);
       await loadTerminalSessions();
       term?.reset();
       await connectTerminal(true);
@@ -419,7 +1346,7 @@
         const data = await requestJson('/api/terminal/sessions', { method: 'POST' });
         if (!data.ok || !data.session?.id) throw new Error(data.message || 'Failed to create session');
         activeTerminalSessionId = data.session.id;
-        localStorage.setItem('vyssh_terminal_session', activeTerminalSessionId);
+        localStorage.setItem(terminalSessionStoreKey(), activeTerminalSessionId);
         await loadTerminalSessions();
         term?.reset();
         await connectTerminal(true);
@@ -459,14 +1386,14 @@
         const data = await requestJson(`/api/terminal/sessions/${encodeURIComponent(previousSessionId)}`, { method: 'DELETE' });
         if (!data.ok) throw new Error(data.message || 'Failed to close session');
         activeTerminalSessionId = data.defaultSessionId;
-        localStorage.setItem('vyssh_terminal_session', activeTerminalSessionId);
+        localStorage.setItem(terminalSessionStoreKey(), activeTerminalSessionId);
         await loadTerminalSessions();
         term?.reset();
         await connectTerminal(true);
         if ($('panel-ports').classList.contains('active')) loadPorts();
       } catch (e) {
         activeTerminalSessionId = previousSessionId;
-        localStorage.setItem('vyssh_terminal_session', activeTerminalSessionId);
+        localStorage.setItem(terminalSessionStoreKey(), activeTerminalSessionId);
         await loadTerminalSessions().catch(() => {});
         await notifyError('Failed to close session', e.message);
         await connectTerminal(true);
@@ -558,102 +1485,161 @@
 
     async function connectVnc() {
       if (vncClient) return;
-      const port = Number($('vncPort').value);
-      if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        setVncStatus('Invalid VNC port', 'error');
-        $('vncPort').focus();
+
+      // Tampilkan SweetAlert pemilih host SSH + port VNC sebelum menyambung.
+      if (!sshHosts.length) {
+        await notifyError('No SSH host', 'Add an SSH host in Settings before connecting to the desktop.');
         return;
       }
 
-      const button = $('vncConnectBtn');
-      setBusy(button, true, 'Connecting...');
-      setVncStatus('Loading VNC client...', 'connecting');
+      const hostOptions = sshHosts.map((host) => ({
+        value: host.id,
+        label: hostTitle(host)
+      }));
+      const defaultHostId = sshHosts.some((h) => h.id === activeHostId) ? activeHostId : sshHosts[0].id;
+
+      // 1. Pilih host via SweetAlert (ganti dropdown native)
+      const pickedHostId = await pickFromList({
+        title: 'Connect Remote Desktop — SSH Host',
+        options: hostOptions,
+        current: defaultHostId,
+        emptyText: 'Add an SSH host in Settings before connecting to the desktop.'
+      });
+      if (!pickedHostId) return;
+
+      // 2. Ambil hanya port VNC yang sedang listen pada host terpilih.
+      let activeVncPorts;
       try {
-        if (!noVncModulePromise) {
-          noVncModulePromise = import('https://cdn.jsdelivr.net/gh/novnc/noVNC@v1.5.0/core/rfb.js')
-            .then((module) => module.default)
-            .catch((error) => {
-              noVncModulePromise = null;
-              throw error;
-            });
-        }
-        const RFB = await noVncModulePromise;
-        setVncStatus('Opening SSH tunnel...', 'connecting');
-        const ticketData = await requestJson('/api/vnc/ticket', jsonPost({ port }));
-        if (!ticketData.ok) throw new Error(ticketData.message || 'Failed to create VNC tunnel');
+        const data = await requestJson(`/api/vnc/ports?hostId=${encodeURIComponent(pickedHostId)}`);
+        if (!data.ok) throw new Error(data.message || 'Failed to detect active VNC ports');
+        activeVncPorts = Array.isArray(data.ports) ? data.ports : [];
+      } catch (error) {
+        await notifyError('Unable to detect VNC ports', error.message);
+        return;
+      }
+      if (!activeVncPorts.length) {
+        await notify({ icon: 'info', title: 'No active VNC ports', text: 'Start a VNC server on the selected SSH host, then try again.' });
+        return;
+      }
+      const currentPort = String($('vncPort')?.value || '');
+      const portOptions = activeVncPorts.map((port) => ({
+        value: String(port),
+        label: `VNC display ${port - 5900} · ${port}`
+      }));
+      const selectedPort = await pickFromList({
+        title: 'Connect Remote Desktop — VNC Port',
+        options: portOptions,
+        current: currentPort,
+        emptyText: 'No active VNC ports found.'
+      });
+      if (!selectedPort) return;
+      const portNumber = Number(selectedPort);
+      if (!activeVncPorts.includes(portNumber)) {
+        await notifyError('Invalid VNC port', 'Port must be between 1 and 65535.');
+        return;
+      }
 
-        const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-        const client = new RFB(
-          $('vncScreen'),
-          `${protocol}://${location.host}/ws/vnc?ticket=${encodeURIComponent(ticketData.ticket)}`
-        );
-        vncClient = client;
-        client.scaleViewport = true;
-        client.resizeSession = true;
-        client.showDotCursor = true;
-        $('vncDisconnectBtn').disabled = false;
+      // Simpan pilihan port ke input desktop agar konsisten.
+      $('vncPort').value = portNumber;
 
-        client.addEventListener('connect', () => {
-          if (vncClient !== client) return;
-          $('vncPlaceholder').classList.add('hidden');
-          $('vncScreen').classList.remove('hidden');
-          $('vncFullscreenBtn').disabled = false;
-          $('vncConnectBtn').disabled = true;
-          $('vncDesktopName').textContent = 'VNC forwarded over SSH to 127.0.0.1:' + port + '.';
-          setVncStatus('Desktop connected', 'connected');
-        });
-        client.addEventListener('credentialsrequired', async () => {
-          let password = $('vncPassword').value;
-          if (!password) {
-            const result = await Swal.fire({
-              title: 'VNC Password',
-              input: 'password',
-              inputPlaceholder: 'Enter VNC password',
-              showCancelButton: true,
-              confirmButtonText: 'Continue',
-              cancelButtonText: 'Disconnect',
-              background: '#19191e',
-              color: '#f4f4f6',
-              confirmButtonColor: '#b8b8b8'
-            });
-            if (!result.isConfirmed || !result.value) {
-              client.disconnect();
-              return;
+      // Minta ticket VNC untuk host terpilih tanpa mengubah host aktif dashboard.
+      const previousHostId = activeHostId;
+      activeHostId = pickedHostId;
+      let ticketData = null;
+      try {
+        const port = portNumber;
+        const button = $('vncConnectBtn');
+        setBusy(button, true, 'Connecting...');
+        setVncStatus('Loading VNC client...', 'connecting');
+        try {
+          if (!noVncModulePromise) {
+            noVncModulePromise = import('https://cdn.jsdelivr.net/gh/novnc/noVNC@v1.5.0/core/rfb.js')
+              .then((module) => module.default)
+              .catch((error) => {
+                noVncModulePromise = null;
+                throw error;
+              });
+          }
+          const RFB = await noVncModulePromise;
+          setVncStatus('Opening SSH tunnel...', 'connecting');
+          ticketData = await requestJson('/api/vnc/ticket', jsonPost({ port }));
+          if (!ticketData.ok) throw new Error(ticketData.message || 'Failed to create VNC tunnel');
+
+          const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
+          const client = new RFB(
+            $('vncScreen'),
+            `${protocol}://${location.host}/ws/vnc?ticket=${encodeURIComponent(ticketData.ticket)}`
+          );
+          vncClient = client;
+          client.scaleViewport = true;
+          client.resizeSession = true;
+          client.showDotCursor = true;
+          $('vncDisconnectBtn').disabled = false;
+
+          client.addEventListener('connect', () => {
+            if (vncClient !== client) return;
+            $('vncPlaceholder').classList.add('hidden');
+            $('vncScreen').classList.remove('hidden');
+            $('vncFullscreenBtn').disabled = false;
+            $('vncConnectBtn').disabled = true;
+            $('vncDesktopName').textContent = 'VNC forwarded over SSH to 127.0.0.1:' + port + '.';
+            setVncStatus('Desktop connected', 'connected');
+          });
+          client.addEventListener('credentialsrequired', async () => {
+            let password = $('vncPassword').value;
+            if (!password) {
+              const result = await Swal.fire({
+                title: 'VNC Password',
+                input: 'password',
+                inputPlaceholder: 'Enter VNC password',
+                showCancelButton: true,
+                confirmButtonText: 'Continue',
+                cancelButtonText: 'Disconnect',
+                background: '#19191e',
+                color: '#f4f4f6',
+                confirmButtonColor: '#b8b8b8'
+              });
+              if (!result.isConfirmed || !result.value) {
+                client.disconnect();
+                return;
+              }
+              password = result.value;
             }
-            password = result.value;
-          }
-          client.sendCredentials({ password });
-        });
-        client.addEventListener('desktopname', (event) => {
-          if (vncClient === client && event.detail?.name) {
-            $('vncDesktopName').textContent = event.detail.name + ' · 127.0.0.1:' + port;
-          }
-        });
-        client.addEventListener('disconnect', (event) => {
-          if (vncClient !== client) return;
-          vncClient = null;
-          $('vncScreen').classList.add('hidden');
-          $('vncPlaceholder').classList.remove('hidden');
+            client.sendCredentials({ password });
+          });
+          client.addEventListener('desktopname', (event) => {
+            if (vncClient === client && event.detail?.name) {
+              $('vncDesktopName').textContent = event.detail.name + ' · 127.0.0.1:' + port;
+            }
+          });
+          client.addEventListener('disconnect', (event) => {
+            if (vncClient !== client) return;
+            vncClient = null;
+            $('vncScreen').classList.add('hidden');
+            $('vncPlaceholder').classList.remove('hidden');
+            $('vncDisconnectBtn').disabled = true;
+            $('vncFullscreenBtn').disabled = true;
+            $('vncConnectBtn').disabled = false;
+            setVncStatus(event.detail?.clean ? 'Session ended' : 'Connection lost', event.detail?.clean ? 'idle' : 'error');
+          });
+          client.addEventListener('securityfailure', (event) => {
+            if (vncClient === client) setVncStatus(event.detail?.reason || 'VNC authentication failed', 'error');
+          });
+        } catch (error) {
+          const message = error.message && /dynamically imported module/i.test(error.message)
+            ? 'Failed to load the VNC library from the CDN. Check your internet connection and try again.'
+            : error.message || 'Failed to connect VNC';
+          const sshDown = isSshNotConnected(message);
+          setVncStatus(sshDown ? 'SSH not connected' : message, sshDown ? 'idle' : 'error');
           $('vncDisconnectBtn').disabled = true;
           $('vncFullscreenBtn').disabled = true;
-          $('vncConnectBtn').disabled = false;
-          setVncStatus(event.detail?.clean ? 'Session ended' : 'Connection lost', event.detail?.clean ? 'idle' : 'error');
-        });
-        client.addEventListener('securityfailure', (event) => {
-          if (vncClient === client) setVncStatus(event.detail?.reason || 'VNC authentication failed', 'error');
-        });
-      } catch (error) {
-        const message = error.message && /dynamically imported module/i.test(error.message)
-          ? 'Failed to load the VNC library from the CDN. Check your internet connection and try again.'
-          : error.message || 'Failed to connect VNC';
-        const sshDown = isSshNotConnected(message);
-        setVncStatus(sshDown ? 'SSH not connected' : message, sshDown ? 'idle' : 'error');
-        $('vncDisconnectBtn').disabled = true;
-        $('vncFullscreenBtn').disabled = true;
-        notifyError('Failed to connect desktop', message);
+          notifyError('Failed to connect desktop', message);
+        } finally {
+          setBusy(button, false);
+          button.disabled = Boolean(vncClient);
+        }
       } finally {
-        setBusy(button, false);
-        button.disabled = Boolean(vncClient);
+        activeHostId = previousHostId;
       }
     }
 
@@ -686,7 +1672,7 @@
     const isAudio = (name) => ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(extOf(name));
     const isMarkdown = (name) => ['md', 'markdown'].includes(extOf(name));
     const isArchive = (name) => /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz)$/i.test(String(name || ''));
-    const downloadUrl = (path) => '/api/files/download?path=' + encodeURIComponent(path);
+    const downloadUrl = (path) => withHost('/api/files/download?path=' + encodeURIComponent(path));
 
     function archiveFolderName(name) {
       return String(name || '').replace(/\.(zip|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar)$/i, '') || (name || 'extracted');
@@ -827,7 +1813,7 @@
         const xhr = new XMLHttpRequest();
         const form = new FormData();
         form.append('file', file);
-        xhr.open('POST', '/api/files/upload?path=' + encodeURIComponent(currentPath));
+        xhr.open('POST', withHost('/api/files/upload?path=' + encodeURIComponent(currentPath)));
         xhr.upload.onprogress = (event) => onProgress(event.loaded, event.total || file.size || 0);
         xhr.onload = () => {
           const contentType = xhr.getResponseHeader('content-type') || '';
@@ -1289,7 +2275,54 @@
 
     let allPorts = [];
     let portsLastData = null;
-    let portsMeta = { publicIp: '', filterMode: 'all', shellPid: null, tunnelTools: {}, scope: 'all' };
+    let portsMeta = { publicIp: '', filterMode: 'all', shellPid: null, tunnelTools: {}, scope: 'all', hostId: '' };
+
+    // Render daftar host di tombol trigger SweetAlert panel Ports.
+    // Nilai terpilih disimpan di <select id="portsHostSelect"> untuk logika lanjutan.
+    function renderPortHostSelect() {
+      const select = $('portsHostSelect');
+      if (!select) return;
+      const current = select.value || activeHostId || '';
+      if (!sshHosts.length) {
+        select.value = '';
+        select.disabled = true;
+        // Reset tombol trigger label
+        const triggerLabel = $('portsHostSelect').querySelector('.host-pick-value');
+        if (triggerLabel) triggerLabel.textContent = 'No SSH host';
+        return;
+      }
+      select.disabled = false;
+      const hostOptions = sshHosts.map((host) => ({
+        value: host.id,
+        label: hostTitle(host)
+      }));
+      const wanted = hostOptions.some((h) => h.value === current) ? current : (activeHostId || sshHosts[0].id);
+      select.value = wanted;
+      // Update trigger button label
+      const triggerLabel = $('portsHostSelect').querySelector('.host-pick-value');
+      if (triggerLabel) triggerLabel.textContent = wanted ? hostTitle(hostById(wanted)) : 'Select host';
+      // Simpan data option untuk dibaca picker
+      select.dataset.pickOptions = JSON.stringify(hostOptions);
+    }
+
+    // Buka SweetAlert pemilih host panel Ports
+    $('portsHostSelect')?.addEventListener('click', async () => {
+      if ($('portsHostSelect').disabled) return;
+      const optionsRaw = $('portsHostSelect').dataset.pickOptions;
+      const options = optionsRaw ? JSON.parse(optionsRaw) : sshHosts.map((host) => ({ value: host.id, label: hostTitle(host) }));
+      const current = $('portsHostSelect').value || activeHostId || '';
+      const picked = await pickFromList({
+        title: 'Pilih host SSH',
+        options,
+        current,
+        emptyText: 'No SSH host yet.'
+      });
+      if (picked) {
+        $('portsHostSelect').value = picked;
+        renderPortHostSelect();
+        loadPorts(picked);
+      }
+    });
 
     function portsEmpty(icon, text) {
       return `<div class="ports-empty"><i class="fa-solid ${icon}"></i><span>${esc(text)}</span></div>`;
@@ -1350,16 +2383,23 @@
           ? `terminal session · PID ${portsMeta.shellPid}`
           : 'all processes · terminal session not active';
       const countText = search ? `${list.length} of ${allPorts.length} ports` : `${allPorts.length} ports`;
-      $('portsStatus').textContent = data?.message || `${countText} · ${mode}`;
+      const hostLabel = portsMeta.hostId
+        ? (() => { const h = hostById(portsMeta.hostId); return h ? hostTitle(h) : ''; })()
+        : '';
+      $('portsStatus').textContent = data?.message || `${countText} · ${mode}${hostLabel ? ' · ' + hostLabel : ''}`;
     }
 
-    async function loadPorts() {
+    async function loadPorts(hostId) {
       const refreshButton = $('refreshPortsBtn');
       $('portsStatus').textContent = 'Loading...';
       $('portsBody').innerHTML = portsEmpty('fa-spinner fa-spin', 'Loading...');
       if (refreshButton) setBusy(refreshButton, true, 'Refreshing...');
       try {
-        const data = await requestJson('/api/ports?scope=all');
+        // hostId spesifik → lihat port host itu saja; tanpa hostId → host aktif.
+        const url = hostId
+          ? `/api/ports?scope=all&hostId=${encodeURIComponent(hostId)}`
+          : '/api/ports?scope=all';
+        const data = await requestJson(url);
         if (!data.ok) throw new Error(data.message || 'Failed to load ports');
         allPorts = data.ports || [];
         portsLastData = data;
@@ -1368,7 +2408,8 @@
           filterMode: data.filterMode || 'all',
           shellPid: data.shellPid || null,
           tunnelTools: data.tunnelTools || {},
-          scope: data.scope || 'all'
+          scope: data.scope || 'all',
+          hostId: data.hostId || hostId || ''
         };
         renderPorts(data);
       } catch (e) {
@@ -1381,7 +2422,11 @@
       }
     }
 
-    $('refreshPortsBtn').onclick = loadPorts;
+    $('refreshPortsBtn').onclick = () => loadPorts($('portsHostSelect')?.value || undefined);
+
+    // Pemilih host di panel Ports ditangani oleh listener click pada tombol
+    // trigger (lihat renderPortHostSelect) yang memuat port host terpilih
+    // tanpa mengganti host aktif dashboard.
 
     const portsSearchInput = $('portsSearch');
     if (portsSearchInput) {
@@ -1772,15 +2817,19 @@
     async function loadSettings() {
       setSettingsMsg('Loading settings...');
       try {
-        const data = await requestJson('/api/settings');
+        const [data, statusData] = await Promise.all([
+          requestJson('/api/settings'),
+          requestJson('/ssh/status').catch(() => null)
+        ]);
         if (!data.ok) throw new Error(data.message || 'Failed to load settings');
         const settings = data.settings || {};
-        $('setHost').value = settings.SSH_HOST || '';
-        $('setPort').value = settings.SSH_PORT || '22';
-        $('setUser').value = settings.SSH_USERNAME || '';
-        $('setPass').value = settings.SSH_PASSWORD || '';
-        $('setKeyPath').value = settings.SSH_PRIVATE_KEY_PATH || '';
-        $('setNoAuth').checked = String(settings.SSH_NO_AUTH).toLowerCase() === 'true';
+        if (statusData) refreshHostUi(statusData);
+        renderHostProfileSelect();
+
+        // The SSH card edits one profile at a time (the active one by
+        // default); PORT and Ngrok stay global settings.
+        const editing = currentEditingHostId();
+        fillHostForm(editing === NEW_HOST ? null : hostById(editing));
         $('setAppPort').value = settings.PORT || '3000';
         ngrokTokenSaved = settings.NGROK_AUTHTOKEN === '***';
         $('setNgrokToken').value = '';
@@ -1788,6 +2837,7 @@
           ? 'Token stored · type to replace'
           : 'Enter Ngrok authtoken';
         syncNoAuthUi();
+        renderHostHint();
         setSettingsMsg('');
         loadStatus();
         await loadSecurity();
@@ -1877,7 +2927,8 @@
       setBusy(button, true, 'Saving...');
       setSettingsMsg('Saving and connecting SSH...');
       try {
-        const data = await requestJson('/api/settings', jsonPost({
+        const payload = {
+          label: $('setHostLabel').value.trim(),
           SSH_HOST: $('setHost').value.trim(),
           SSH_PORT: $('setPort').value.trim(),
           SSH_USERNAME: $('setUser').value.trim(),
@@ -1886,8 +2937,29 @@
           SSH_NO_AUTH: $('setNoAuth').checked ? 'true' : 'false',
           PORT: $('setAppPort').value.trim(),
           NGROK_AUTHTOKEN: ngrokToken || (ngrokTokenSaved ? '***' : '')
-        }));
-        if (!data.ok) throw new Error(data.message || 'Failed to save');
+        };
+
+        // The SSH card targets one profile: a brand new host is created,
+        // an existing one is updated in place.
+        const editing = currentEditingHostId();
+        let data;
+        if (editing === NEW_HOST) {
+          data = await requestJson('/api/hosts', jsonPost({ ...payload, connect: true }));
+          if (!data.ok) throw new Error(data.message || 'Failed to add host');
+          if (data.host && data.host.id) editingHostId = data.host.id;
+          if (!activeHostId && data.activeHostId) {
+            activeHostId = data.activeHostId;
+            localStorage.setItem('vyssh_active_host', activeHostId);
+          }
+        } else {
+          payload.hostId = editing;
+          data = await requestJson('/api/settings', jsonPost(payload));
+          if (!data.ok) throw new Error(data.message || 'Failed to save');
+        }
+        refreshHostUi(data);
+        renderHostProfileSelect();
+        renderHostHint();
+
         if (ngrokToken) {
           ngrokTokenSaved = true;
           $('setNgrokToken').value = '';
@@ -1895,7 +2967,7 @@
         $('setNgrokToken').placeholder = ngrokTokenSaved
           ? 'Token stored · type to replace'
           : 'Enter Ngrok authtoken';
-        if (data.status) setStatusUi(data.status);
+        if (data.status) setStatusUi({ ...data.status, hosts: data.hosts, hostId: data.hostId || activeHostId });
         if (data.sshOk) {
           // Pesan tidak ditampilkan di navbar / settings bar; cukup SweetAlert
           setSettingsMsg('');
@@ -1906,6 +2978,16 @@
             timer: 1500,
             showConfirmButton: false
           });
+        } else if (/connecting/i.test(data.message || '')) {
+          setSettingsMsg('Connecting SSH...', 'warning');
+          await notify({
+            icon: 'info',
+            title: 'Connecting SSH',
+            text: 'Host saved. The connection is being established — watch the status in the header.',
+            timer: 2500,
+            showConfirmButton: false
+          });
+          loadStatus();
         } else {
           setSettingsMsg('SSH not connected', 'warning');
           await notify({
@@ -2203,6 +3285,16 @@
 
     async function bootstrapStatus() {
       try {
+        // The server owns the active host: adopt it before the first
+        // status request so every browser agrees with the CLI.
+        const hostsData = await requestJson('/api/hosts').catch(() => null);
+        if (hostsData && hostsData.ok) {
+          activeHostId = hostsData.activeHostId || '';
+          if (activeHostId) localStorage.setItem('vyssh_active_host', activeHostId);
+          else localStorage.removeItem('vyssh_active_host');
+          sshHosts = Array.isArray(hostsData.hosts) ? hostsData.hosts : [];
+          renderHostMenu();
+        }
         const status = await requestJson('/ssh/status');
         setStatusUi(status);
         if (!isSshConfigured(status)) await promptSshSetup(status);
@@ -2402,7 +3494,12 @@
       } catch (e) { setEnvMsg(e.message, 'error'); await notifyError('Failed to import env', e.message); }
     }
 
-    function switchTab(tab) {
+    const TAB_ROUTES = {
+      status: '/', geodash: '/geodash', desktop: '/desktop', files: '/files',
+      logs: '/logs', settings: '/settings', env: '/env', ports: '/ports'
+    };
+
+    function switchTab(tab, options = {}) {
       document.querySelectorAll('.tab').forEach((item) => { item.classList.remove('active'); item.removeAttribute('aria-current'); });
       document.querySelectorAll('.panel').forEach((panel) => panel.classList.remove('active'));
       const btn = document.querySelector(`.tab[data-tab="${tab}"]`);
@@ -2410,8 +3507,35 @@
       const panel = $('panel-' + tab);
       if (panel) panel.classList.add('active');
       window.scrollTo(0, 0);
+      const route = TAB_ROUTES[tab];
+      if (route && (options.replace ? location.pathname !== route : true)) {
+        history[options.replace ? 'replaceState' : 'pushState']({ tab }, '', route);
+      }
+      if (tab === 'status') {
+        drawChart('signalChart', signalHistory);
+        drawChart('cpuChart', cpuHistory);
+        drawUptimeChart('uptimeChart', uptimeHistory);
+        fitTerminal();
+        if (!ws || ws.readyState > 1) connectTerminal();
+      }
+      if (tab === 'geodash') loadGeoDash();
+      if (tab === 'files') loadFiles(currentPath);
+      if (tab === 'ports') loadPorts();
+      if (tab === 'logs') loadLogs();
+      if (tab === 'settings') loadSettings();
       if (tab === 'env') loadEnv();
     }
+
+    function routeTab(pathname) {
+      return Object.entries(TAB_ROUTES).find(([, route]) => route === pathname)?.[0] || 'status';
+    }
+
+    window.addEventListener('popstate', (event) => {
+      const tab = event.state?.tab || routeTab(location.pathname);
+      if (tab) switchTab(tab, { replace: true });
+    });
+
+    switchTab(routeTab(location.pathname), { replace: true });
 
     async function applyAppSecurity() {
       const button = $('applyAppSecurityBtn');
@@ -2457,12 +3581,16 @@
       try {
         const data = await requestJson('/api/settings/reset', { method: 'POST' });
         if (!data.ok) throw new Error(data.message || 'Reset failed');
-        ['setHost', 'setPort', 'setUser', 'setPass', 'setKeyPath', 'setAppPort', 'setNgrokToken'].forEach((id) => { $(id).value = ''; });
+        ['setHostLabel', 'setHost', 'setPort', 'setUser', 'setPass', 'setKeyPath', 'setAppPort', 'setNgrokToken'].forEach((id) => { $(id).value = ''; });
         ngrokTokenSaved = false;
         $('setNgrokToken').placeholder = 'Enter Ngrok authtoken';
         $('setNoAuth').checked = false;
         syncNoAuthUi();
-        if (data.status) setStatusUi(data.status);
+        editingHostId = '';
+        refreshHostUi(data);
+        renderHostProfileSelect();
+        renderHostHint();
+        if (data.status) setStatusUi({ ...data.status, hosts: data.hosts, hostId: '' });
         setSettingsMsg(data.message || 'Setup reset.', 'success');
         notify({ icon: 'success', title: 'Reset', text: data.message || 'All fields cleared', timer: 1500, showConfirmButton: false });
       } catch (e) {
@@ -2500,15 +3628,18 @@
     // pengaman kalau sesi kedaluwarsa saat halaman masih terbuka.
     (async () => {
       if (await isLoginRequired()) {
-        location.replace('/login.html');
+        location.replace('/login');
         return;
       }
-      bootstrapStatus();
+      bootstrapStatus().finally(() => {
+        // Terminal sessions belong to a host: wait until the active host is
+        // known so the right session is restored.
+        loadTerminalSessions()
+          .then(() => connectTerminal(false))
+          .catch((error) => setTermStatus(error.message || 'Failed to load terminal session', '#ef4444'));
+      });
       checkForUpdate();
       loadSystem();
       setInterval(loadStatus, 5000);
       setInterval(loadSystem, 10000);
-      loadTerminalSessions()
-        .then(() => connectTerminal(false))
-        .catch((error) => setTermStatus(error.message || 'Failed to load terminal session', '#ef4444'));
     })();

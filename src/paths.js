@@ -24,7 +24,8 @@ const paths = {
   log: path.join(DATA_DIR, "app.log"),
   pid: path.join(DATA_DIR, "app.pid"),
   env: path.join(DATA_DIR, ".env"),
-  envTypes: path.join(DATA_DIR, ".env-types.json")
+  envTypes: path.join(DATA_DIR, ".env-types.json"),
+  metrics: path.join(DATA_DIR, "metrics.json")
 };
 
 function ensureDataDir() {

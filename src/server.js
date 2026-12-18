@@ -3,13 +3,13 @@ const os = require("os");
 const path = require("path");
 const http = require("http");
 const crypto = require("crypto");
+const dns = require("dns").promises;
 const express = require("express");
 const pkg = require("../package.json");
 const multer = require("multer");
 const { WebSocket, WebSocketServer } = require("ws");
-const SSHManager = require("./sshManager");
 const TerminalSession = require("./terminalSession");
-const TunnelManager = require("./tunnelManager");
+const HostManager = require("./hostManager");
 const ProjectTunnelManager = require("./projectTunnelManager");
 const { removePortRegistration } = require("./portRegistry");
 
@@ -25,6 +25,8 @@ const {
   sanitizeString,
   buildSshConfig,
   authMode,
+  maskHost,
+  HOST_KEYS,
   readEnv,
   readEnvList,
   writeEnv,
@@ -33,6 +35,7 @@ const {
 const { testSshConnection } = require("./sshTester");
 const { paths, ensureDataDir } = require("./paths");
 const { readSecurity, writeSecurity, verifyAppPassword } = require("./db");
+const metrics = require("./metrics");
 
 ensureDataDir();
 const LOG_FILE = paths.log;
@@ -70,7 +73,7 @@ app.use((req, res, next) => {
   res.setHeader("Referrer-Policy", "no-referrer");
   // connect-src must allow the npm registry: the header badge and the changelog
   // page check https://registry.npmjs.org from the browser for new releases.
-  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; connect-src 'self' ws: wss: https://registry.npmjs.org; img-src 'self' data: https:; font-src 'self' https:;");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; connect-src 'self' ws: wss: https://registry.npmjs.org https:; img-src 'self' data: https:; font-src 'self' https:;");
   next();
 });
 
@@ -84,13 +87,21 @@ const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const loginSessions = new Map();
 
 const AUTH_EXEMPT_PATHS = new Set([
+  "/login",
   "/login.html",
   "/favicon.svg",
+  "/404",
   "/404.html",
   "/health",
   "/api/login",
   "/api/security/state"
 ]);
+
+// Wallpaper/background media is public so the login page can render it
+// before a session exists.
+function isAuthExempt(reqPath) {
+  return AUTH_EXEMPT_PATHS.has(reqPath) || reqPath.startsWith("/wp/");
+}
 
 function parseCookies(header) {
   const cookies = {};
@@ -145,28 +156,55 @@ app.use((req, res, next) => {
   let security;
   try { security = readSecurity(); } catch (_) { return next(); }
   if (!security.requireLogin) return next();
-  if (AUTH_EXEMPT_PATHS.has(req.path)) return next();
+  if (isAuthExempt(req.path)) return next();
   if (hasValidSession(req)) return next();
   const wantsHtml = req.method === "GET" && /text\/html/i.test(req.headers.accept || "");
   if (wantsHtml) {
     res.setHeader("Cache-Control", "no-store");
-    return res.redirect(302, "/login.html");
+    return res.redirect(302, "/login");
   }
   return res.status(401).json({ ok: false, message: "Authentication required" });
 });
 
-// Clean URL: /changelog instead of /changelog.html in the address bar.
-app.get("/changelog", (_req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.sendFile(path.join(__dirname, "../public/changelog.html"));
-});
+// Clean URLs: every page is served without the .html extension and any old
+// .html address redirects, so the extension never shows in the address bar.
+function servePage(file) {
+  return (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile(path.join(__dirname, "../public", file));
+  };
+}
+
+app.get("/changelog", servePage("changelog.html"));
+app.get(["/geodash", "/desktop", "/files", "/logs", "/settings", "/env", "/ports"], servePage("index.html"));
+app.get("/login", servePage("login.html"));
+app.get("/404", servePage("404.html"));
+app.get("/about", servePage("about.html"));
+
 app.get("/changelog.html", (_req, res) => res.redirect(302, "/changelog"));
+app.get("/login.html", (_req, res) => res.redirect(302, "/login"));
+app.get("/404.html", (_req, res) => res.redirect(302, "/404"));
+app.get("/about.html", (_req, res) => res.redirect(302, "/about"));
+app.get("/index.html", (_req, res) => res.redirect(302, "/"));
 
 app.use(express.static(path.join(__dirname, "../public")));
 
-const sshManager = new SSHManager(sshConfig, console);
-const tunnelManager = new TunnelManager(sshManager, console);
+// Multi-SSH: one connection pool per host profile. Every request can target
+// a specific host (query/body "hostId") and falls back to the active host.
+const hostManager = new HostManager(console);
 const projectTunnelManager = new ProjectTunnelManager(console);
+
+function sshFor(req) {
+  return hostManager.sshFor(req);
+}
+
+function tunnelsFor(req) {
+  return hostManager.tunnelsFor(req);
+}
+
+function hostIdFor(req) {
+  return hostManager.hostIdFor(req);
+}
 
 function readTunnels() {
   const list = readConfig().TUNNELS;
@@ -184,7 +222,7 @@ const RATE_WINDOW_MS = 60 * 1000;
 const RATE_MAX = 100;
 
 // Requests for the bootstrap app script must never be throttled: the page
-// falls back to /404.html when /private/web.js cannot be loaded, so letting
+// falls back to /404 when /private/web.js cannot be loaded, so letting
 // the rate limiter reject it would send users to the 404 page.
 const RATE_LIMIT_EXEMPT_PATHS = new Set(["/private/web.js"]);
 
@@ -217,7 +255,7 @@ app.use(rateLimiter);
 app.get("/private/web.js", (req, res) => {
   if (req.get("X-VySSH-Web") !== "1") {
     res.setHeader("Cache-Control", "no-store");
-    return res.redirect(302, "/404.html");
+    return res.redirect(302, "/404");
   }
   res.setHeader("Cache-Control", "no-store");
   res.type("application/javascript");
@@ -288,18 +326,28 @@ app.get("/api/update-check", async (_req, res) => {
 });
 
 app.get("/health", (_req, res) => {
-  const status = sshManager.getStatus();
+  const status = hostManager.activeStatus();
   const ok = status.status === "connected";
   res.status(ok ? 200 : 503).json({
     ok,
     service: "vyssh",
     timestamp: new Date().toISOString(),
-    ssh: status
+    ssh: status,
+    hosts: hostManager.statuses().map((h) => ({ id: h.id, label: h.label, status: h.status, active: h.active }))
   });
 });
 
-app.get("/ssh/status", (_req, res) => {
-  res.json(sshManager.getStatus());
+app.get("/ssh/status", (req, res) => {
+  const entry = hostManager.entry(hostManager.requestHostId(req));
+  const status = entry ? entry.ssh.getStatus() : hostManager.activeStatus();
+  const statusHostId = entry ? entry.id : "";
+  if (status && typeof status.status === "string") metrics.pushSignal(statusHostId, status.status);
+  res.json({
+    ...status,
+    hostId: statusHostId,
+    history: metrics.history(statusHostId),
+    hosts: hostManager.statuses()
+  });
 });
 
 app.get("/api/logs", requireAuth, (req, res) => {
@@ -361,25 +409,26 @@ app.post("/api/logs/clear", requireAuth, (_req, res) => {
   }
 });
 
-app.post("/ssh/reconnect", requireAuth, async (_req, res) => {
+app.post("/ssh/reconnect", requireAuth, async (req, res) => {
   try {
-    await sshManager.stop();
-    const result = await sshManager.start();
-    const status = sshManager.getStatus();
+    const result = await hostManager.reconnect(hostManager.requestHostId(req));
+    const status = hostManager.entry(hostManager.requestHostId(req)).ssh.getStatus();
     res.json({
       ok: !!result.ok,
       message: result.ok ? "SSH connected" : "Failed to connect SSH",
       status
     });
   } catch (err) {
-    res.status(500).json({ ok: false, message: "Failed to reconnect SSH", status: sshManager.getStatus() });
+    const entry = hostManager.entry(hostManager.requestHostId(req));
+    res.status(500).json({ ok: false, message: "Failed to reconnect SSH", status: entry ? entry.ssh.getStatus() : hostManager.activeStatus() });
   }
 });
 
-app.post("/ssh/disconnect", requireAuth, async (_req, res) => {
+app.post("/ssh/disconnect", requireAuth, async (req, res) => {
   try {
-    await sshManager.stop();
-    res.json({ ok: true, message: "SSH disconnected", status: sshManager.getStatus() });
+    await hostManager.stop(hostManager.requestHostId(req));
+    const entry = hostManager.entry(hostManager.requestHostId(req));
+    res.json({ ok: true, message: "SSH disconnected", status: entry ? entry.ssh.getStatus() : hostManager.activeStatus() });
   } catch (err) {
     res.status(500).json({ ok: false, message: "Failed to disconnect SSH" });
   }
@@ -387,7 +436,10 @@ app.post("/ssh/disconnect", requireAuth, async (_req, res) => {
 
 app.post("/ssh/test", requireAuth, async (req, res) => {
   try {
-    const saved = readConfig();
+    // Defaults come from the host profile being edited (falls back to the
+    // active one, which is mirrored into the legacy SSH_* keys).
+    const targetEntry = hostManager.entry(hostManager.requestHostId(req));
+    const saved = targetEntry ? targetEntry.host : readConfig();
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const keys = ["SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH"];
     const merged = { ...saved };
@@ -624,7 +676,7 @@ app.get("/api/files", requireAuth, async (req, res) => {
   let sftp = null;
   try {
     const dirPath = resolveRemotePath(req.query.path || ".");
-    sftp = await sshManager.getSFTP();
+    sftp = await sshFor(req).getSFTP();
     const items = await sftpReaddir(sftp, dirPath);
     items.sort((a, b) => {
       if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
@@ -642,7 +694,7 @@ app.get("/api/files/download", requireAuth, async (req, res) => {
   let sftp = null;
   try {
     const filePath = resolveRemotePath(req.query.path);
-    sftp = await sshManager.getSFTP();
+    sftp = await sshFor(req).getSFTP();
     const stats = await sftpStat(sftp, filePath);
     if (stats.isDirectory()) {
       return res.status(400).json({ ok: false, message: "Path is a directory" });
@@ -669,7 +721,7 @@ app.post("/api/files/upload", requireAuth, upload.single("file"), async (req, re
     const originalName = path.posix.basename(String(req.file.originalname || "upload.bin").replace(/\\/g, "/"));
     if (!originalName || originalName === "." || originalName === "..") throw new Error("Invalid file name");
     const target = path.posix.join(dirPath, originalName);
-    sftp = await sshManager.getSFTP();
+    sftp = await sshFor(req).getSFTP();
     await new Promise((resolve, reject) => {
       const readStream = fs.createReadStream(req.file.path);
       const writeStream = sftp.createWriteStream(target);
@@ -717,10 +769,10 @@ function archiveFolderName(name) {
   return base || String(name || "extracted");
 }
 
-async function runDeleteJob(job, targetPath) {
+async function runDeleteJob(job, targetPath, ssh) {
   let sftp = null;
   try {
-    sftp = await sshManager.getSFTP();
+    sftp = await ssh.getSFTP();
     updateFileJob(job, { message: "Scanning..." });
     const entries = await sftpCollectEntries(sftp, targetPath);
     if (entries.length === 0) throw new Error("Delete target was not found");
@@ -741,7 +793,7 @@ async function runDeleteJob(job, targetPath) {
   }
 }
 
-async function runCompressJob(job, options) {
+async function runCompressJob(job, options, ssh) {
   try {
     updateFileJob(job, { message: `Compressing ${options.sourceName}...` });
     const archiveRef = `./${options.archiveName}`;
@@ -749,7 +801,7 @@ async function runCompressJob(job, options) {
     const command = options.format === "zip"
       ? `cd ${shQuote(options.dirPath)} && zip -r -q ${shQuote(archiveRef)} ${shQuote(sourceRef)}`
       : `cd ${shQuote(options.dirPath)} && tar -czf ${shQuote(archiveRef)} ${shQuote(sourceRef)}`;
-    const result = await sshManager.exec(command);
+    const result = await ssh.exec(command);
     if (result.code !== 0) {
       const detail = String(result.stderr || result.stdout || "").trim();
       throw new Error(detail ? detail : `Compression failed with exit code ${result.code}`);
@@ -760,7 +812,7 @@ async function runCompressJob(job, options) {
   }
 }
 
-async function runExtractJob(job, options) {
+async function runExtractJob(job, options, ssh) {
   try {
     const kind = archiveKindForName(options.archiveName);
     if (!kind) throw new Error("Unsupported archive format");
@@ -773,7 +825,7 @@ async function runExtractJob(job, options) {
       const flag = kind === "tar" ? "" : kind === "tar.gz" ? "z" : kind === "tar.bz2" ? "j" : "J";
       command = `cd ${shQuote(options.dirPath)} && mkdir -p ${shQuote(options.destName)} && tar -x${flag}f ${shQuote(archiveRef)} -C ${shQuote(options.destName)}`;
     }
-    const result = await sshManager.exec(command);
+    const result = await ssh.exec(command);
     if (result.code !== 0) {
       const detail = String(result.stderr || result.stdout || "").trim();
       throw new Error(detail ? detail : `Extraction failed with exit code ${result.code}`);
@@ -788,7 +840,7 @@ app.post("/api/files/mkdir", requireAuth, async (req, res) => {
   let sftp = null;
   try {
     const target = resolveRemotePath(req.body?.path);
-    sftp = await sshManager.getSFTP();
+    sftp = await sshFor(req).getSFTP();
     await sftpMkdir(sftp, target);
     res.json({ ok: true, path: target });
   } catch (err) {
@@ -802,8 +854,9 @@ app.post("/api/files/delete", requireAuth, (req, res) => {
   try {
     const target = resolveRemotePath(req.body?.path);
     if (!target || target === ".") throw new Error("Invalid delete target");
+    const ssh = sshFor(req);
     const job = createFileJob("delete", "Preparing deletion...");
-    setImmediate(() => runDeleteJob(job, target));
+    setImmediate(() => runDeleteJob(job, target, ssh));
     res.json({ ok: true, jobId: job.id, path: target });
   } catch (err) {
     res.status(400).json({ ok: false, message: "Failed to start deletion" });
@@ -851,8 +904,9 @@ app.post("/api/files/compress", requireAuth, (req, res) => {
     const archiveName = normalizeArchiveName(req.body?.archiveName || sourceName, format, sourceName);
     const sourcePath = path.posix.join(dirPath, sourceName);
     const archivePath = path.posix.join(dirPath, archiveName);
+    const ssh = sshFor(req);
     const job = createFileJob("compress", "Preparing compression...");
-    setImmediate(() => runCompressJob(job, { dirPath, sourceName, format, archiveName }));
+    setImmediate(() => runCompressJob(job, { dirPath, sourceName, format, archiveName }, ssh));
     res.json({ ok: true, jobId: job.id, path: archivePath, source: sourcePath, format });
   } catch (err) {
     res.status(400).json({ ok: false, message: err && err.message ? err.message : "Failed to start compression" });
@@ -868,8 +922,9 @@ app.post("/api/files/extract", requireAuth, (req, res) => {
     const destName = path.posix.basename(String(req.body?.dest || archiveFolderName(archiveName)).replace(/\\/g, "/"));
     if (!destName || destName === "." || destName === "..") throw new Error("Invalid destination folder");
     const archivePath = path.posix.join(dirPath, archiveName);
+    const ssh = sshFor(req);
     const job = createFileJob("extract", "Preparing extraction...");
-    setImmediate(() => runExtractJob(job, { dirPath, archiveName, destName }));
+    setImmediate(() => runExtractJob(job, { dirPath, archiveName, destName }, ssh));
     res.json({ ok: true, jobId: job.id, path: path.posix.join(dirPath, destName), archive: archivePath });
   } catch (err) {
     res.status(400).json({ ok: false, message: err && err.message ? err.message : "Failed to start extraction" });
@@ -881,7 +936,7 @@ app.post("/api/files/rename", requireAuth, async (req, res) => {
   try {
     const from = resolveRemotePath(req.body?.from);
     const to = resolveRemotePath(req.body?.to);
-    sftp = await sshManager.getSFTP();
+    sftp = await sshFor(req).getSFTP();
     await sftpRename(sftp, from, to);
     res.json({ ok: true, from, to });
   } catch (err) {
@@ -919,7 +974,7 @@ app.get("/api/files/read", requireAuth, async (req, res) => {
   let sftp = null;
   try {
     const filePath = resolveRemotePath(req.query.path);
-    sftp = await sshManager.getSFTP();
+    sftp = await sshFor(req).getSFTP();
     const { buffer, size } = await sftpReadFile(sftp, filePath);
     res.json({ ok: true, path: filePath, size, content: buffer.toString("utf8") });
   } catch (err) {
@@ -934,7 +989,7 @@ app.post("/api/files/save", requireAuth, async (req, res) => {
   try {
     const filePath = resolveRemotePath(req.body?.path);
     const content = typeof req.body?.content === "string" ? req.body.content : "";
-    sftp = await sshManager.getSFTP();
+    sftp = await sshFor(req).getSFTP();
     await sftpWriteFile(sftp, filePath, content);
     res.json({ ok: true, path: filePath });
   } catch (err) {
@@ -962,31 +1017,36 @@ function parsePorts(stdout) {
   });
 }
 
-let publicIpCache = null; 
-let publicIpProbe = null;
+const publicIpCache = new Map();
+const publicIpProbes = new Map();
 const PUBLIC_IP_TTL_MS = 10 * 60 * 1000;
 
-async function getPublicIp() {
-  if (publicIpCache && Date.now() - publicIpCache.at < PUBLIC_IP_TTL_MS) return publicIpCache.ip;
-  if (publicIpProbe) return publicIpProbe;
-  publicIpProbe = (async () => {
+async function getPublicIp(ssh, cacheKey, fallbackHost) {
+  const key = cacheKey || "default";
+  const cached = publicIpCache.get(key);
+  if (cached && Date.now() - cached.at < PUBLIC_IP_TTL_MS) return cached.ip;
+  const running = publicIpProbes.get(key);
+  if (running) return running;
+
+  const probe = (async () => {
     try {
       const cmd =
         "curl -s -4 -m5 ifconfig.me 2>/dev/null || curl -s -4 -m5 api.ipify.org 2>/dev/null || curl -s -4 -m5 icanhazip.com 2>/dev/null || true";
-      const r = await sshManager.exec(cmd, { timeout: 15000 });
+      const r = await ssh.exec(cmd, { timeout: 15000 });
       const ip = String(r.stdout || "").trim().split(/\s+/)[0] || "";
       if (/^[A-Za-z0-9.:[\]-]+$/.test(ip)) {
-        publicIpCache = { ip, at: Date.now() };
+        publicIpCache.set(key, { ip, at: Date.now() });
         return ip;
       }
     } catch (_) {
-      
+
     }
-    return sshConfig.host; 
+    return fallbackHost || "";
   })().finally(() => {
-    publicIpProbe = null;
+    publicIpProbes.delete(key);
   });
-  return publicIpProbe;
+  publicIpProbes.set(key, probe);
+  return probe;
 }
 
 function formatPublicUrl(ip, port) {
@@ -994,8 +1054,8 @@ function formatPublicUrl(ip, port) {
   return `http://${host}:${port}`;
 }
 
-async function getProcessTree() {
-  const r = await sshManager.exec("ps -eo pid=,ppid=", { timeout: 8000 });
+async function getProcessTree(ssh) {
+  const r = await ssh.exec("ps -eo pid=,ppid=", { timeout: 8000 });
   const map = new Map();
   for (const line of String(r.stdout || "").split("\n")) {
     const m = line.trim().match(/^(\d+)\s+(\d+)$/);
@@ -1025,19 +1085,53 @@ const terminalSessions = new Map();
 let terminalSessionSequence = 0;
 let defaultTerminalSessionId = "";
 
-function createTerminalSession() {
+function createTerminalSession(hostId) {
+  const host = hostManager.entry(hostId);
   terminalSessionSequence += 1;
   const entry = {
     id: crypto.randomBytes(12).toString("hex"),
     name: `Session ${terminalSessionSequence}`,
+    hostId: host ? host.id : "",
     createdAt: new Date().toISOString(),
-    session: new TerminalSession(sshManager, console)
+    session: new TerminalSession(host ? host.ssh : hostManager.stubSsh(), console)
   };
   terminalSessions.set(entry.id, entry);
   return entry;
 }
 
-defaultTerminalSessionId = createTerminalSession().id;
+// One session per host is always enough to let the dashboard reconnect:
+// used when the browser switches to a host without a terminal session yet.
+function ensureTerminalSession(hostId) {
+  const resolved = hostManager.resolveId(hostId);
+  if (!resolved) return createTerminalSession("");
+  const existing = Array.from(terminalSessions.values()).find((entry) => entry.hostId === resolved);
+  if (existing) return existing;
+  return createTerminalSession(resolved);
+}
+
+// Sessions created before any host existed are attached to the first host
+// that shows up (they never opened a shell, so nothing is lost).
+function rebindPendingTerminalSessions() {
+  const host = hostManager.entry("");
+  if (!host) return;
+  for (const entry of terminalSessions.values()) {
+    if (entry.hostId || entry.session.isAlive) continue;
+    entry.hostId = host.id;
+    entry.session.sshManager = host.ssh;
+  }
+}
+
+function closeTerminalSessionsOfHost(hostId) {
+  for (const entry of Array.from(terminalSessions.values())) {
+    if (entry.hostId !== hostId) continue;
+    entry.session.close();
+    terminalSessions.delete(entry.id);
+    if (defaultTerminalSessionId === entry.id) defaultTerminalSessionId = terminalSessions.keys().next().value || "";
+  }
+  if (!terminalSessions.size) defaultTerminalSessionId = createTerminalSession("").id;
+}
+
+defaultTerminalSessionId = createTerminalSession("").id;
 
 function projectTunnelPortEntry() {
   const projectTunnel = projectTunnelManager.getStatus();
@@ -1061,13 +1155,32 @@ function projectTunnelPortEntry() {
   };
 }
 
-app.get("/api/terminal/sessions", requireAuth, (_req, res) => {
+app.get("/api/terminal/sessions", requireAuth, (req, res) => {
+  // No ?hostId= → every session (used by the session manager); with one,
+  // only the sessions that belong to that host.
+  const rawFilter = req.query.hostId !== undefined ? String(req.query.hostId) : "";
+  // Asking for a host that was deleted returns nothing instead of silently
+  // falling back to another host's sessions.
+  if (rawFilter && !hostManager.entries.has(rawFilter)) {
+    return res.json({ ok: true, hostId: rawFilter, defaultSessionId: "", sessions: [] });
+  }
+  const filter = rawFilter ? hostManager.resolveId(rawFilter) : null;
+  // A host without a session yet gets one on demand, so switching the
+  // dashboard to it always finds a shell to attach to.
+  if (filter && !Array.from(terminalSessions.values()).some((entry) => entry.hostId === filter)) {
+    ensureTerminalSession(filter);
+  }
+  const sessions = Array.from(terminalSessions.values()).filter((entry) =>
+    filter ? entry.hostId === filter : true
+  );
   res.json({
     ok: true,
-    defaultSessionId: defaultTerminalSessionId,
-    sessions: Array.from(terminalSessions.values(), (entry) => ({
+    hostId: filter || hostManager.getActiveId(),
+    defaultSessionId: sessions.length ? sessions[0].id : defaultTerminalSessionId,
+    sessions: sessions.map((entry) => ({
       id: entry.id,
       name: entry.name,
+      hostId: entry.hostId,
       createdAt: entry.createdAt,
       active: entry.session.isAlive,
       clients: entry.session.attachedClients
@@ -1075,34 +1188,42 @@ app.get("/api/terminal/sessions", requireAuth, (_req, res) => {
   });
 });
 
-app.post("/api/terminal/sessions", requireAuth, (_req, res) => {
-  if (terminalSessions.size >= MAX_TERMINAL_SESSIONS) {
+app.post("/api/terminal/sessions", requireAuth, (req, res) => {
+  const hostId = hostManager.resolveId(req.body && req.body.hostId);
+  const perHost = Array.from(terminalSessions.values()).filter((entry) => entry.hostId === hostId).length;
+  if (perHost >= MAX_TERMINAL_SESSIONS) {
     return res.status(409).json({ ok: false, message: `Maximum ${MAX_TERMINAL_SESSIONS} terminal sessions` });
   }
-  const entry = createTerminalSession();
-  res.status(201).json({ ok: true, session: { id: entry.id, name: entry.name, createdAt: entry.createdAt } });
+  const entry = createTerminalSession(hostId);
+  res.status(201).json({ ok: true, session: { id: entry.id, name: entry.name, hostId: entry.hostId, createdAt: entry.createdAt } });
 });
 
 app.delete("/api/terminal/sessions/:id", requireAuth, (req, res) => {
   const entry = terminalSessions.get(req.params.id);
   if (!entry) return res.status(404).json({ ok: false, message: "Terminal session not found" });
-  if (terminalSessions.size <= 1) {
+  const siblings = Array.from(terminalSessions.values()).filter((other) => other.hostId === entry.hostId);
+  if (siblings.length <= 1) {
     return res.status(409).json({ ok: false, message: "At least one terminal session is required" });
   }
   entry.session.close();
   terminalSessions.delete(entry.id);
-  if (defaultTerminalSessionId === entry.id) defaultTerminalSessionId = terminalSessions.keys().next().value;
+  if (defaultTerminalSessionId === entry.id) defaultTerminalSessionId = siblings[1].id;
   res.json({ ok: true, defaultSessionId: defaultTerminalSessionId });
 });
 
-app.get("/api/ports", requireAuth, async (_req, res) => {
+app.get("/api/ports", requireAuth, async (req, res) => {
   try {
-    const st = sshManager.getStatus ? sshManager.getStatus() : {};
+    const ssh = sshFor(req);
+    const hostId = hostIdFor(req);
+    const hostEntry = hostManager.entry(hostId);
+    const host = hostEntry ? hostEntry.host.SSH_HOST : sshConfig.host;
+    const st = ssh.getStatus ? ssh.getStatus() : {};
     if (st.status !== "connected") {
       const projectPort = projectTunnelPortEntry();
       return res.json({
         ok: true,
-        host: sshConfig.host,
+        host,
+        hostId,
         ports: projectPort ? [projectPort] : [],
         scope: "all",
         filterMode: "all",
@@ -1111,12 +1232,11 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
       });
     }
     const cmd = "ss -tunlp 2>/dev/null || netstat -tunlp 2>/dev/null || ss -lntup 2>/dev/null || netstat -lntup 2>/dev/null";
-    const result = await sshManager.exec(cmd, { timeout: 10000 });
+    const result = await ssh.exec(cmd, { timeout: 10000 });
     const output = (result.stdout || "").trim();
-    const host = sshConfig.host;
 
-    const showAllSessions = _req.query.scope === "all";
-    const selectedSession = terminalSessions.get(String(_req.query.sessionId || "")) || terminalSessions.get(defaultTerminalSessionId);
+    const showAllSessions = req.query.scope === "all";
+    const selectedSession = terminalSessions.get(String(req.query.sessionId || "")) || terminalSessions.get(defaultTerminalSessionId);
 
     let shellPids = [];
     if (!showAllSessions && selectedSession) {
@@ -1141,7 +1261,7 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
     let filterMode = "all";
     if (!showAllSessions && shellPids.length) {
       try {
-        const parents = await getProcessTree();
+        const parents = await getProcessTree(ssh);
         allPorts = allPorts.filter((p) => p.pid && shellPids.some((sp) => isDescendant(p.pid, sp, parents)));
         filterMode = "session";
       } catch (_) {
@@ -1149,12 +1269,13 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
       }
     }
 
-    const publicIp = await getPublicIp();
-    const exposedList = readExposedPorts();
+    const publicIp = await getPublicIp(ssh, hostId, host);
+    // Exposed ports and tunnels belong to the host they were created on.
+    const exposedList = readExposedPorts().filter((e) => !e.hostId || e.hostId === hostId);
 
-    const tunnels = readTunnels();
+    const tunnels = readTunnels().filter((t) => !t.hostId || t.hostId === hostId);
     let alive = new Set();
-    if (tunnels.length) alive = await tunnelManager.alivePids(tunnels.map((t) => t.pid));
+    if (tunnels.length) alive = await tunnelsFor(req).alivePids(tunnels.map((t) => t.pid));
     const liveTunnels = tunnels.filter((t) => alive.has(Number(t.pid)));
     const tunnelByPort = new Map(tunnels.map((t) => [String(t.port), t]));
 
@@ -1206,7 +1327,7 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
 
     let tunnelTools = { ngrok: false, ngrokToken: false };
     try {
-      const t = await tunnelManager.detectTools();
+      const t = await tunnelsFor(req).detectTools();
       tunnelTools = {
         ngrok: Boolean(t.ngrok),
         ngrokToken: Boolean(t.ngrokTokenFile)
@@ -1218,6 +1339,7 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
     res.json({
       ok: true,
       host,
+      hostId,
       publicIp,
       shellPid: shellPids[0] || null,
       shellPids,
@@ -1234,7 +1356,14 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
     if (/not connected/i.test(msg)) {
-      return res.json({ ok: true, host: sshConfig.host, ports: [], message: "SSH not connected" });
+      const entry = hostManager.entry(hostManager.requestHostId(req));
+      return res.json({
+        ok: true,
+        host: entry ? entry.host.SSH_HOST : sshConfig.host,
+        hostId: entry ? entry.id : "",
+        ports: [],
+        message: "SSH not connected"
+      });
     }
     res.status(500).json({ ok: false, message: "Failed to fetch port list" });
   }
@@ -1242,6 +1371,11 @@ app.get("/api/ports", requireAuth, async (_req, res) => {
 
 app.post("/api/ports/expose", requireAuth, async (req, res) => {
   try {
+    const ssh = sshFor(req);
+    const hostId = hostIdFor(req);
+    const tunnelManager = tunnelsFor(req);
+    const hostEntry = hostManager.entry(hostId);
+    const hostLabel = hostEntry ? hostEntry.host.SSH_HOST : sshConfig.host;
     const rawPort = req.body && (req.body.port !== undefined ? req.body.port : req.body.portNumber);
       const port = Number(String(rawPort === undefined ? "" : rawPort).trim()) || 0;
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -1259,7 +1393,7 @@ app.post("/api/ports/expose", requireAuth, async (req, res) => {
     const ngrokReady = ngrokToken.length > 0 || (await tunnelManager.hasNgrokToken());
     if (ngrokReady) {
       via = "ngrok";
-      const previousTunnel = readTunnels().find((t) => Number(t.port) === port);
+      const previousTunnel = readTunnels().find((t) => Number(t.port) === port && (!t.hostId || t.hostId === hostId));
       if (previousTunnel) await tunnelManager.stopTunnel(previousTunnel.pid);
       const result = await tunnelManager.startTunnel({
         port,
@@ -1269,9 +1403,10 @@ app.post("/api/ports/expose", requireAuth, async (req, res) => {
       if (!result.ok) {
         return res.status(502).json({ ok: false, message: result.message || "Failed to start tunnel" });
       }
-      const tunnels = readTunnels().filter((t) => Number(t.port) !== port);
+      const tunnels = readTunnels().filter((t) => !(Number(t.port) === port && (!t.hostId || t.hostId === hostId)));
       tunnels.push({
         port,
+        hostId,
         provider: via,
         url: result.url,
         pid: result.pid,
@@ -1283,21 +1418,23 @@ app.post("/api/ports/expose", requireAuth, async (req, res) => {
       tunnelInfo = { provider: via, pid: result.pid };
     } else {
       via = "direct";
-      const publicIp = await getPublicIp();
+      const publicIp = await getPublicIp(ssh, hostId, hostLabel);
       url = formatPublicUrl(publicIp, port);
     }
 
     const current = readExposedPorts();
-    const existing = current.find((e) => Number(e.port) === port);
+    const existing = current.find((e) => Number(e.port) === port && (!e.hostId || e.hostId === hostId));
     if (!existing) {
-      const updated = [...current, { port, via, createdAt: new Date().toISOString() }];
+      const updated = [...current, { port, hostId, via, createdAt: new Date().toISOString() }];
       const cfg = readConfig();
       cfg.EXPOSED_PORTS = updated;
       writeConfig(cfg);
       Object.assign(config, readConfig());
     } else if (existing.via !== via) {
       const updated = current.map((e) =>
-        Number(e.port) === port ? { ...e, via, updatedAt: new Date().toISOString() } : e
+        Number(e.port) === port && (!e.hostId || e.hostId === hostId)
+          ? { ...e, via, hostId, updatedAt: new Date().toISOString() }
+          : e
       );
       const cfg = readConfig();
       cfg.EXPOSED_PORTS = updated;
@@ -1308,10 +1445,11 @@ app.post("/api/ports/expose", requireAuth, async (req, res) => {
     res.json({
       ok: true,
       port,
+      hostId,
       via,
       url,
       tunnel: tunnelInfo,
-      publicIp: await getPublicIp(),
+      publicIp: await getPublicIp(ssh, hostId, hostLabel),
       message: existing ? "Port already registered" : "Port added"
     });
   } catch (err) {
@@ -1351,25 +1489,29 @@ app.post("/api/ports/remove", requireAuth, async (req, res) => {
       return res.status(400).json({ ok: false, message: "Invalid port (1-65535)" });
     }
 
+    const hostId = hostIdFor(req);
     const current = readExposedPorts();
-    const { removed, remaining } = removePortRegistration(current, port);
+    const ownEntries = current.filter((entry) => !entry.hostId || entry.hostId === hostId);
+    const { removed, remaining: ownRemaining } = removePortRegistration(ownEntries, port);
     if (!removed) {
       return res.status(404).json({ ok: false, message: "Port not found in the public list" });
     }
+    const remaining = [...current.filter((entry) => entry.hostId && entry.hostId !== hostId), ...ownRemaining];
 
     const tunnels = readTunnels();
-    const tunnel = tunnels.find((entry) => Number(entry.port) === port);
-    if (tunnel) await tunnelManager.stopTunnel(tunnel.pid);
+    const tunnel = tunnels.find((entry) => Number(entry.port) === port && (!entry.hostId || entry.hostId === hostId));
+    if (tunnel) await tunnelsFor(req).stopTunnel(tunnel.pid);
 
     const cfg = readConfig();
     cfg.EXPOSED_PORTS = remaining;
-    cfg.TUNNELS = tunnels.filter((entry) => Number(entry.port) !== port);
+    cfg.TUNNELS = tunnels.filter((entry) => !(Number(entry.port) === port && (!entry.hostId || entry.hostId === hostId)));
     writeConfig(cfg);
     Object.assign(config, readConfig());
 
     res.json({
       ok: true,
       port,
+      hostId,
       tunnelStopped: Boolean(tunnel),
       message: `Port ${port} removed from the public list`
     });
@@ -1381,13 +1523,14 @@ app.post("/api/ports/remove", requireAuth, async (req, res) => {
 app.post("/api/ports/tunnel/stop", requireAuth, async (req, res) => {
   try {
     const port = Number(req.body && req.body.port);
+    const hostId = hostIdFor(req);
     const tunnels = readTunnels();
-    const t = tunnels.find((x) => Number(x.port) === port);
+    const t = tunnels.find((x) => Number(x.port) === port && (!x.hostId || x.hostId === hostId));
     if (!t) {
       return res.status(404).json({ ok: false, message: "No tunnel for this port" });
     }
-    await tunnelManager.stopTunnel(t.pid);
-    saveTunnels(tunnels.filter((x) => Number(x.port) !== port));
+    await tunnelsFor(req).stopTunnel(t.pid);
+    saveTunnels(tunnels.filter((x) => !(Number(x.port) === port && (!x.hostId || x.hostId === hostId))));
     res.json({ ok: true, message: `Tunnel for port ${port} stopped` });
   } catch (err) {
     res.status(500).json({ ok: false, message: err && err.message ? err.message : "Failed to stop tunnel" });
@@ -1475,8 +1618,9 @@ function parseSystemInfo(stdout) {
   };
 }
 
-app.get("/api/system", requireAuth, async (_req, res) => {
+app.get("/api/system", requireAuth, async (req, res) => {
   try {
+    const ssh = sshFor(req);
     const cmd = [
       "echo '===PLATFORM==='",
       "uname -srm 2>/dev/null",
@@ -1505,15 +1649,226 @@ app.get("/api/system", requireAuth, async (_req, res) => {
       "nvidia-smi --query-gpu=name,utilization.gpu,memory.total --format=csv,noheader 2>/dev/null",
       "lspci 2>/dev/null | grep -i 'vga\\|3d\\|display' | head -5"
     ].join("; ");
-    const result = await sshManager.exec(cmd);
+    const result = await ssh.exec(cmd);
     const info = parseSystemInfo(result.stdout || "");
-    res.json({ ok: true, ...info });
+    const systemHostId = hostIdFor(req);
+    const usage = info && info.cpu ? info.cpu.usagePercent : null;
+    if (usage != null) metrics.pushCpu(systemHostId, usage);
+    if (Number.isFinite(Number(info.uptime?.seconds))) metrics.pushUptime(systemHostId, info.uptime.seconds);
+    res.json({ ok: true, hostId: systemHostId, history: metrics.history(systemHostId), ...info });
   } catch (err) {
     res.status(500).json({ ok: false, message: "Failed to fetch system information" });
   }
 });
 
+const geodashLocationCache = new Map();
+const GEODASH_LOCATION_TTL_MS = 6 * 60 * 60 * 1000;
+let geodashOriginIpCache = { ip: "", expiresAt: 0 };
+
+function isPrivateIpv4(value) {
+  const parts = String(value || "").split(".").map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [first, second] = parts;
+  return first === 10 || (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168) || (first === 169 && second === 254);
+}
+
+function isPublicIpv4(value) {
+  const parts = String(value || "").split(".").map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [first, second, third] = parts;
+  return !(
+    first === 0 || first === 10 || first === 127 || first >= 224 ||
+    (first === 169 && second === 254) ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168) ||
+    (first === 100 && second >= 64 && second <= 127) ||
+    (first === 192 && second === 0 && third === 2) ||
+    (first === 198 && (second === 18 || second === 19 || (second === 51 && third === 100))) ||
+    (first === 203 && second === 0 && third === 113)
+  );
+}
+
+async function getGeodashLocation(ip) {
+  if (!isPublicIpv4(ip)) return null;
+  const cached = geodashLocationCache.get(ip);
+  if (cached && cached.expiresAt > Date.now()) return cached.location;
+  let location = null;
+  try {
+    const response = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(4500) });
+    if (response.ok) {
+      const data = await response.json();
+      const latitude = Number(data.latitude);
+      const longitude = Number(data.longitude);
+      if (data.success !== false && Number.isFinite(latitude) && Number.isFinite(longitude)) {
+        location = {
+          latitude,
+          longitude,
+          city: String(data.city || ""),
+          region: String(data.region || ""),
+          country: String(data.country || ""),
+          countryCode: String(data.country_code || ""),
+          isp: String(data.connection?.isp || "")
+        };
+      }
+    }
+  } catch (_) {}
+
+  if (!location) {
+    try {
+      const response = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,message,country,countryCode,regionName,city,lat,lon,isp,org`, { signal: AbortSignal.timeout(4500) });
+      if (response.ok) {
+        const data = await response.json();
+        const latitude = Number(data.lat);
+        const longitude = Number(data.lon);
+        if (data.status === "success" && Number.isFinite(latitude) && Number.isFinite(longitude)) {
+          location = {
+            latitude,
+            longitude,
+            city: String(data.city || ""),
+            region: String(data.regionName || ""),
+            country: String(data.country || ""),
+            countryCode: String(data.countryCode || ""),
+            isp: String(data.isp || data.org || "")
+          };
+        }
+      }
+    } catch (_) {}
+  }
+  geodashLocationCache.set(ip, {
+    location,
+    expiresAt: Date.now() + (location ? GEODASH_LOCATION_TTL_MS : 60 * 1000)
+  });
+  return location;
+}
+
+async function getGeodashOriginIp() {
+  if (geodashOriginIpCache.expiresAt > Date.now()) return geodashOriginIpCache.ip;
+  let ip = "";
+  try {
+    const response = await fetch("https://api.ipify.org", { signal: AbortSignal.timeout(3500) });
+    if (response.ok) {
+      const candidate = (await response.text()).trim();
+      if (isPublicIpv4(candidate)) ip = candidate;
+    }
+  } catch (_) {}
+  geodashOriginIpCache = { ip, expiresAt: Date.now() + (ip ? 10 * 60 * 1000 : 60 * 1000) };
+  return ip;
+}
+
+app.get("/api/geodash", requireAuth, async (req, res) => {
+  try {
+    const hosts = await Promise.all(hostManager.statuses().map(async (host) => {
+      metrics.pushSignal(host.id, host.status);
+      const result = {
+        id: host.id,
+        label: host.label || host.SSH_HOST || "SSH host",
+        status: host.status,
+        active: Boolean(host.active),
+        connectedAt: host.connectedAt || null,
+        address: host.SSH_HOST ? `${host.SSH_HOST}${host.SSH_PORT && Number(host.SSH_PORT) !== 22 ? `:${host.SSH_PORT}` : ""}` : "",
+        ip: isPublicIpv4(host.SSH_HOST) ? host.SSH_HOST : "",
+        country: "",
+        countryCode: "",
+        uptime: "",
+        history: metrics.history(host.id).signal,
+        activity: metrics.history(host.id).signal
+      };
+      if (host.status !== "connected") return result;
+
+      try {
+        const entry = hostManager.entry(host.id);
+        if (!entry) return result;
+        const command = [
+          "echo '===PUBLIC_IP==='",
+          "curl -4 -fsS --max-time 3 https://api.ipify.org 2>/dev/null || true",
+          "echo '===UPTIME==='",
+          "uptime -p 2>/dev/null || uptime 2>/dev/null || true"
+        ].join("; ");
+        const system = await entry.ssh.exec(command, { timeout: 8000 });
+        let section = "";
+        const sections = {};
+        for (const line of String(system.stdout || "").split(/\r?\n/)) {
+          const marker = line.match(/^===([A-Z_]+)===$/);
+          if (marker) { section = marker[1]; sections[section] = []; }
+          else if (section) sections[section].push(line.trim());
+        }
+        const discoveredIp = (sections.PUBLIC_IP || []).find(Boolean) || "";
+        if (isPublicIpv4(discoveredIp)) result.ip = discoveredIp;
+        result.uptime = (sections.UPTIME || []).find(Boolean) || "Unavailable";
+      } catch (_) {
+        result.uptime = "Unavailable";
+      }
+
+      if (!result.ip && host.SSH_HOST) {
+        try {
+          const resolved = await dns.lookup(host.SSH_HOST, { family: 4 });
+          if (isPublicIpv4(resolved.address)) result.ip = resolved.address;
+        } catch (_) {}
+      }
+      return result;
+    }));
+
+    const requestedPublicIp = String(req.query.publicIp || "").trim();
+    const originIp = isPublicIpv4(requestedPublicIp) ? requestedPublicIp : await getGeodashOriginIp();
+    const localIps = String(req.query.localIps || "")
+      .split(",")
+      .map((ip) => ip.trim())
+      .filter(isPrivateIpv4)
+      .filter((ip, index, ips) => ips.indexOf(ip) === index)
+      .slice(0, 8);
+    const locations = await Promise.all([
+      getGeodashLocation(originIp),
+      ...hosts.map((host) => getGeodashLocation(host.ip))
+    ]);
+    hosts.forEach((host, index) => {
+      host.location = locations[index + 1];
+      host.country = host.location?.country || "";
+      host.countryCode = host.location?.countryCode || "";
+    });
+    res.json({
+      ok: true,
+      updatedAt: new Date().toISOString(),
+      origin: {
+        label: "This device",
+        ip: originIp,
+        publicIp: originIp,
+        localIps,
+        location: locations[0],
+        country: locations[0]?.country || "",
+        countryCode: locations[0]?.countryCode || ""
+      },
+      hosts
+    });
+  } catch (_) {
+    res.status(500).json({ ok: false, message: "Failed to load GeoDash data" });
+  }
+});
+
 const vncTickets = new Map();
+
+app.get("/api/vnc/ports", requireAuth, async (req, res) => {
+  const hostId = hostIdFor(req);
+  const entry = hostManager.entry(hostId);
+  if (!entry || entry.ssh.getStatus().status !== "connected") {
+    return res.status(503).json({ ok: false, message: "SSH not connected" });
+  }
+
+  try {
+    const command = "if command -v ss >/dev/null 2>&1; then ss -ltnH 2>/dev/null | awk '{print $4}'; elif command -v netstat >/dev/null 2>&1; then netstat -ltn 2>/dev/null | awk 'NR > 2 {print $4}'; fi";
+    const result = await entry.ssh.exec(command, { timeout: 8000 });
+    const ports = Array.from(new Set(
+      String(result.stdout || "").split(/\r?\n/).flatMap((address) => {
+        const match = address.trim().match(/:(\d{1,5})$/);
+        if (!match) return [];
+        const port = Number(match[1]);
+        return port >= 5900 && port <= 5999 ? [port] : [];
+      })
+    )).sort((a, b) => a - b);
+    res.json({ ok: true, hostId, ports });
+  } catch (_) {
+    res.status(500).json({ ok: false, message: "Failed to detect active VNC ports" });
+  }
+});
 
 app.post("/api/vnc/ticket", requireAuth, (req, res) => {
   const rawPort = req.body && req.body.port;
@@ -1521,7 +1876,9 @@ app.post("/api/vnc/ticket", requireAuth, (req, res) => {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     return res.status(400).json({ ok: false, message: "Invalid VNC port (1-65535)" });
   }
-  if (sshManager.getStatus().status !== "connected") {
+  const vncHostId = hostIdFor(req);
+  const vncEntry = hostManager.entry(vncHostId);
+  if (!vncEntry || vncEntry.ssh.getStatus().status !== "connected") {
     return res.status(503).json({ ok: false, message: "SSH not connected" });
   }
 
@@ -1530,8 +1887,8 @@ app.post("/api/vnc/ticket", requireAuth, (req, res) => {
     if (ticket.expiresAt <= now) vncTickets.delete(key);
   }
   const ticket = crypto.randomBytes(24).toString("hex");
-  vncTickets.set(ticket, { port, expiresAt: now + 30000 });
-  res.json({ ok: true, ticket });
+  vncTickets.set(ticket, { port, hostId: vncEntry.id, expiresAt: now + 30000 });
+  res.json({ ok: true, ticket, hostId: vncEntry.id });
 });
 
 const server = http.createServer(app);
@@ -1585,7 +1942,9 @@ vncWss.on("connection", (ws, req) => {
   ws.on("error", () => channel?.destroy());
 
   try {
-    sshManager.ensureConnected().forwardOut("127.0.0.1", 0, "127.0.0.1", ticket.port, (err, stream) => {
+    const vncHost = hostManager.entry(ticket.hostId);
+    if (!vncHost) throw new Error("SSH not connected");
+    vncHost.ssh.ensureConnected().forwardOut("127.0.0.1", 0, "127.0.0.1", ticket.port, (err, stream) => {
       if (err) {
         closeWithError("Failed to open VNC tunnel");
         return;
@@ -1622,8 +1981,11 @@ wss.on("connection", async (ws, req) => {
     return;
   }
   const terminalSession = sessionEntry.session;
-  const st = sshManager.getStatus();
-  const isConfigured = Boolean(st.sshHost && st.sshUsername);
+  // The session belongs to the host it was created for; a removed host is
+  // reported the same way as a disconnected one.
+  const sessionHost = sessionEntry.hostId ? hostManager.entries.get(sessionEntry.hostId) : null;
+  const st = terminalSession.sshManager.getStatus();
+  const isConfigured = Boolean(st.sshHost && st.sshUsername) && (!sessionEntry.hostId || Boolean(sessionHost));
   if (!isConfigured) {
     ws.send("\r\n[SSH] Not configured.\r\n");
     ws.close();
@@ -1686,11 +2048,11 @@ wss.on("connection", async (ws, req) => {
   queued.length = 0;
 });
 
-function applySettingsUpdates(updates) {
+function applySettingsUpdates(updates, targetHostId) {
   const current = readConfig();
   const next = { ...current };
-  const allowed = ["PORT", "SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
-  const sensitive = ["SSH_PASSWORD", "SSH_PRIVATE_KEY", "SSH_PRIVATE_KEY_PATH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
+  const allowed = ["PORT", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
+  const sensitive = ["ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
   for (const k of allowed) {
     if (Object.prototype.hasOwnProperty.call(updates, k)) {
       next[k] = sensitive.includes(k) ? unmaskValue(updates[k], current[k]) : updates[k];
@@ -1704,30 +2066,43 @@ function applySettingsUpdates(updates) {
     delete next.PORT;
   }
 
-  if (next.SSH_HOST !== undefined) {
-    const h = validateHost(next.SSH_HOST);
-    if (h) next.SSH_HOST = h;
-  }
-  if (next.SSH_PORT !== undefined) {
-    const p = validatePort(next.SSH_PORT);
-    if (p) next.SSH_PORT = p;
-  }
-  if (next.SSH_USERNAME !== undefined) {
-    const u = validateUsername(next.SSH_USERNAME);
-    if (u !== null) next.SSH_USERNAME = u;
-  }
-  if (next.SSH_PASSWORD !== undefined) next.SSH_PASSWORD = sanitizeString(next.SSH_PASSWORD);
-  if (next.SSH_PRIVATE_KEY_PATH !== undefined) next.SSH_PRIVATE_KEY_PATH = sanitizeString(next.SSH_PRIVATE_KEY_PATH);
-  if (next.SSH_PRIVATE_KEY !== undefined) next.SSH_PRIVATE_KEY = sanitizeString(next.SSH_PRIVATE_KEY, 4096);
-  if (next.SSH_NO_AUTH !== undefined) next.SSH_NO_AUTH = next.SSH_NO_AUTH === true || next.SSH_NO_AUTH === "true";
   if (next.ADMIN_API_KEY !== undefined) next.ADMIN_API_KEY = sanitizeString(next.ADMIN_API_KEY, 256);
-
   if (next.NGROK_AUTHTOKEN !== undefined) next.NGROK_AUTHTOKEN = sanitizeString(next.NGROK_AUTHTOKEN, 256);
+  // Written first: hostManager re-reads the file when it stores the profile.
   writeConfig(next);
   Object.assign(config, next);
 
-  const ssh = buildSshConfig(next);
-  sshManager.updateConfig(ssh);
+  // SSH_* keys no longer live in the global settings: they belong to the
+  // active host profile (created on the very first setup).
+  const hostUpdates = {};
+  for (const k of HOST_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(updates, k)) hostUpdates[k] = updates[k];
+  }
+  if (Object.keys(hostUpdates).length) {
+    if (hostUpdates.SSH_HOST !== undefined) {
+      const h = validateHost(hostUpdates.SSH_HOST);
+      if (h) hostUpdates.SSH_HOST = h;
+    }
+    if (hostUpdates.SSH_PORT !== undefined) {
+      const p = validatePort(hostUpdates.SSH_PORT);
+      if (p) hostUpdates.SSH_PORT = p;
+    }
+    if (hostUpdates.SSH_USERNAME !== undefined) {
+      const u = validateUsername(hostUpdates.SSH_USERNAME);
+      if (u !== null) hostUpdates.SSH_USERNAME = u;
+    }
+    if (hostUpdates.SSH_PASSWORD !== undefined) hostUpdates.SSH_PASSWORD = sanitizeString(hostUpdates.SSH_PASSWORD);
+    if (hostUpdates.SSH_PRIVATE_KEY_PATH !== undefined) hostUpdates.SSH_PRIVATE_KEY_PATH = sanitizeString(hostUpdates.SSH_PRIVATE_KEY_PATH);
+    if (hostUpdates.SSH_PRIVATE_KEY !== undefined) hostUpdates.SSH_PRIVATE_KEY = sanitizeString(hostUpdates.SSH_PRIVATE_KEY, 4096);
+    if (hostUpdates.SSH_NO_AUTH !== undefined) hostUpdates.SSH_NO_AUTH = hostUpdates.SSH_NO_AUTH === true || hostUpdates.SSH_NO_AUTH === "true";
+
+    const activeId = targetHostId && hostManager.entry(targetHostId)
+      ? targetHostId
+      : hostManager.getActiveId();
+    if (activeId) hostManager.update(activeId, hostUpdates);
+    else hostManager.add(hostUpdates);
+    rebindPendingTerminalSessions();
+  }
 }
 
 app.get("/api/settings", requireAuth, (_req, res) => {
@@ -1793,31 +2168,196 @@ app.post("/api/settings", requireAuth, async (req, res) => {
     for (const k of keys) {
       if (b[k] !== undefined) updates[k] = b[k];
     }
-    applySettingsUpdates(updates);
-    try { await sshManager.stop(); } catch (_) {}
-    const result = await sshManager.start();
-    const status = sshManager.getStatus();
+    applySettingsUpdates(updates, b.hostId);
+
+    // Reconnect the host this settings form belongs to (the active one by
+    // default, so the first-run setup keeps working exactly as before).
+    const hostId = b.hostId && hostManager.entry(b.hostId) ? String(b.hostId) : hostManager.getActiveId();
+    let result = { ok: false };
+    let status = hostManager.activeStatus();
+    if (hostId && hostManager.entry(hostId)) {
+      result = await hostManager.reconnect(hostId);
+      status = hostManager.entry(hostId).ssh.getStatus();
+    }
     res.json({
       ok: true,
+      hostId,
       message: result.ok ? "Settings saved and SSH connected." : "Settings saved, SSH not connected.",
       sshOk: !!result.ok,
-      status
+      status,
+      hosts: hostManager.statuses()
     });
   } catch (err) {
-    res.status(500).json({ ok: false, message: "Failed to save settings" });
+    res.status(500).json({ ok: false, message: err && err.message ? err.message : "Failed to save settings" });
   }
 });
 
-app.post("/api/settings/reset", requireAuth, async (req, res) => {
+// ---------------------------------------------------------------------------
+// Multi-SSH host profiles: add / edit / delete unlimited servers, connect
+// them concurrently and switch which one the dashboard points at.
+// ---------------------------------------------------------------------------
+app.get("/api/hosts", requireAuth, (_req, res) => {
+  res.json({ ok: true, activeHostId: hostManager.getActiveId(), hosts: hostManager.statuses() });
+});
+
+app.post("/api/hosts", requireAuth, async (req, res) => {
   try {
-    const resetEnv = ["PORT", "SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
-    const updates = {};
-    for (const k of resetEnv) updates[k] = DEFAULT_CONFIG[k] || "";
-    updates["SSH_NO_AUTH"] = false;
-    applySettingsUpdates(updates);
-    try { await sshManager.stop(); } catch (_) {}
-    const status = sshManager.getStatus();
-    res.json({ ok: true, message: "Setup reset. All fields cleared.", status });
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const host = hostManager.add(body);
+    rebindPendingTerminalSessions();
+
+    // Connecting can take a while (handshake timeouts), so it keeps running
+    // in the background and the dashboard watches /ssh/status instead.
+    let started = false;
+    if (body.connect !== false) {
+      started = true;
+      hostManager
+        .start(host.id)
+        .then((r) => console.log(`[SSH] ${host.label}: ${r && r.ok ? "connected" : r && r.message ? r.message : "not connected"}`))
+        .catch(() => {});
+    }
+    const entry = hostManager.entry(host.id);
+    res.status(201).json({
+      ok: true,
+      host: maskHost(host),
+      activeHostId: hostManager.getActiveId(),
+      hosts: hostManager.statuses(),
+      sshOk: false,
+      status: entry ? entry.ssh.getStatus() : null,
+      message: started ? "Host added, connecting..." : "Host added."
+    });
+  } catch (err) {
+    res.status(400).json({ ok: false, message: err && err.message ? err.message : "Failed to add host" });
+  }
+});
+
+app.post("/api/hosts/:id", requireAuth, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const host = hostManager.update(req.params.id, body);
+    rebindPendingTerminalSessions();
+
+    const touchesConnection = HOST_KEYS.some((key) => body[key] !== undefined);
+    let reconnecting = false;
+    if (touchesConnection && body.connect !== false) {
+      reconnecting = true;
+      hostManager
+        .reconnect(host.id)
+        .then((r) => console.log(`[SSH] ${host.label}: ${r && r.ok ? "connected" : r && r.message ? r.message : "not connected"}`))
+        .catch(() => {});
+    }
+    const entry = hostManager.entry(host.id);
+    res.json({
+      ok: true,
+      host: maskHost(host),
+      activeHostId: hostManager.getActiveId(),
+      hosts: hostManager.statuses(),
+      sshOk: false,
+      status: reconnecting ? (entry ? entry.ssh.getStatus() : null) : undefined,
+      message: reconnecting ? "Host saved, connecting..." : "Host saved."
+    });
+  } catch (err) {
+    const status = err && /not found/i.test(err.message) ? 404 : 400;
+    res.status(status).json({ ok: false, message: err && err.message ? err.message : "Failed to save host" });
+  }
+});
+
+app.delete("/api/hosts/:id", requireAuth, async (req, res) => {
+  try {
+    const host = hostManager.remove(req.params.id);
+    closeTerminalSessionsOfHost(host.id);
+    res.json({
+      ok: true,
+      host: maskHost(host),
+      activeHostId: hostManager.getActiveId(),
+      hosts: hostManager.statuses(),
+      message: `Host ${host.label} removed`
+    });
+  } catch (err) {
+    res.status(err && /not found/i.test(err.message) ? 404 : 500).json({
+      ok: false,
+      message: err && err.message ? err.message : "Failed to remove host"
+    });
+  }
+});
+
+app.post("/api/hosts/:id/connect", requireAuth, async (req, res) => {
+  try {
+    const entry = hostManager.entry(req.params.id);
+    if (!entry) return res.status(404).json({ ok: false, message: "Host not found" });
+    // Reconnect in the background: a dead host must not block the dashboard.
+    hostManager.reconnect(req.params.id).catch(() => {});
+    res.json({
+      ok: true,
+      message: "Connecting SSH",
+      status: entry.ssh.getStatus(),
+      hosts: hostManager.statuses()
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err && err.message ? err.message : "Failed to connect host" });
+  }
+});
+
+app.post("/api/hosts/:id/disconnect", requireAuth, async (req, res) => {
+  try {
+    await hostManager.stop(req.params.id);
+    const entry = hostManager.entry(req.params.id);
+    res.json({
+      ok: true,
+      message: "SSH disconnected",
+      status: entry ? entry.ssh.getStatus() : null,
+      hosts: hostManager.statuses()
+    });
+  } catch (err) {
+    res.status(err && /not found/i.test(err.message) ? 404 : 500).json({
+      ok: false,
+      message: err && err.message ? err.message : "Failed to disconnect host"
+    });
+  }
+});
+
+app.post("/api/hosts/:id/activate", requireAuth, (req, res) => {
+  try {
+    hostManager.setActive(req.params.id);
+    const entry = hostManager.entry(req.params.id);
+    res.json({
+      ok: true,
+      activeHostId: hostManager.getActiveId(),
+      hosts: hostManager.statuses(),
+      status: entry ? entry.ssh.getStatus() : hostManager.activeStatus(),
+      message: "Active host changed"
+    });
+  } catch (err) {
+    res.status(err && /not found/i.test(err.message) ? 404 : 500).json({
+      ok: false,
+      message: err && err.message ? err.message : "Failed to change active host"
+    });
+  }
+});
+
+app.post("/api/settings/reset", requireAuth, async (_req, res) => {
+  try {
+    await hostManager.stopAll();
+    const cfg = readConfig();
+    cfg.HOSTS = [];
+    cfg.ACTIVE_HOST_ID = "";
+    for (const k of HOST_KEYS) cfg[k] = DEFAULT_CONFIG[k];
+    for (const k of ["PORT", "ADMIN_API_KEY", "NGROK_AUTHTOKEN", "EXPOSED_PORTS", "TUNNELS"]) {
+      cfg[k] = DEFAULT_CONFIG[k];
+    }
+    writeConfig(cfg);
+    Object.assign(config, readConfig());
+    hostManager.sync();
+
+    // Every terminal session belonged to a host that no longer exists.
+    for (const entry of Array.from(terminalSessions.values())) {
+      entry.session.close();
+      terminalSessions.delete(entry.id);
+    }
+    terminalSessionSequence = 0;
+    defaultTerminalSessionId = createTerminalSession("").id;
+
+    res.json({ ok: true, message: "Setup reset. All fields cleared.", status: hostManager.activeStatus(), hosts: [] });
   } catch (err) {
     res.status(500).json({ ok: false, message: "Failed to reset setup" });
   }
@@ -1904,18 +2444,37 @@ app.post("/api/settings/import", requireAuth, async (req, res) => {
     const keys = ["PORT", "SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
     const updates = {};
     for (const k of keys) if (parsed[k] !== undefined) updates[k] = parsed[k];
-    if (Object.keys(updates).length === 0) return res.status(400).json({ ok: false, message: "No configuration keys found" });
+    // A backup may also carry the full multi-host list.
+    let importedHosts = 0;
+    if (Array.isArray(parsed.HOSTS)) {
+      for (const raw of parsed.HOSTS) {
+        try {
+          hostManager.add(raw);
+          importedHosts += 1;
+        } catch (_) {
+          /* skip invalid profiles */
+        }
+      }
+    }
+    if (Object.keys(updates).length === 0 && !importedHosts) {
+      return res.status(400).json({ ok: false, message: "No configuration keys found" });
+    }
 
-    applySettingsUpdates(updates);
-    try { await sshManager.stop(); } catch (_) {}
-    const result = await sshManager.start();
-    const status = sshManager.getStatus();
+    applySettingsUpdates(updates, req.body && req.body.hostId);
+    const hostId = hostManager.getActiveId();
+    let result = { ok: false };
+    let status = hostManager.activeStatus();
+    if (hostId) {
+      result = await hostManager.reconnect(hostId);
+      status = hostManager.entry(hostId).ssh.getStatus();
+    }
     res.json({
       ok: true,
       message: result.ok ? "Env imported and SSH connected." : "Env imported, SSH not connected.",
-      imported: Object.keys(updates),
+      imported: [...Object.keys(updates), ...(importedHosts ? ["HOSTS"] : [])],
       sshOk: !!result.ok,
-      status
+      status,
+      hosts: hostManager.statuses()
     });
   } catch (err) {
     res.status(500).json({ ok: false, message: "Failed to import configuration" });
@@ -1939,16 +2498,24 @@ app.use((err, req, res, next) => {
 
 server.listen(appPort, () => {
   console.log(`[HTTP] Server running at http://localhost:${appPort}`);
-  sshManager.start().catch((err) => {
+  rebindPendingTerminalSessions();
+  // Every saved host connects on its own; they stay online in parallel.
+  hostManager.startAll().catch((err) => {
     console.error("[SSH] Initial start failed:", err.message);
   });
+  if (!hostManager.getActiveId()) {
+    console.log("[SSH] No host configured yet — add one in the dashboard settings.");
+  } else {
+    console.log(`[SSH] Connecting ${hostManager.list().length} host(s)...`);
+  }
 });
 
 async function shutdown(signal) {
   console.log(`[APP] Received ${signal}, shutting down...`);
   server.close();
+  try { metrics.flush(); } catch (_) {}
   try { await projectTunnelManager.disconnect(); } catch (_) {}
-  await sshManager.stop();
+  await hostManager.stopAll();
   process.exit(0);
 }
 

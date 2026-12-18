@@ -1,6 +1,6 @@
 {
   "name": "vyssh",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "VySSH - Express server to keep the SSH connection online",
   "author": "fareldev-hub",
   "license": "Apache-2.0",
@@ -38,7 +38,9 @@
     "express": "^4.21.2",
     "multer": "^1.4.5-lts.1",
     "ssh2": "^1.16.0",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "leaflet": "^1.9.4",
+    "chart.js": "^4.4.0"
   },
   "directories": {
     "test": "test"

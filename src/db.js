@@ -12,8 +12,10 @@ const DB_VERSION = 1;
 
 const APP_PASSWORD_DEFAULT = "123456";
 
+// First-run default: the login gate is already ON and the empty password
+// means "use APP_PASSWORD_DEFAULT" until the user picks their own.
 function defaultSecurity() {
-  return { requireLogin: false, password: "" };
+  return { requireLogin: true, password: "" };
 }
 
 function readLegacyConfig() {
@@ -32,12 +34,15 @@ function normalizeDb(raw) {
   const settings = raw && raw.settings && typeof raw.settings === "object" && !Array.isArray(raw.settings)
     ? raw.settings
     : {};
+  const defaults = defaultSecurity();
   return {
     version: DB_VERSION,
     security: {
-      ...defaultSecurity(),
-      requireLogin: security.requireLogin === true,
-      password: typeof security.password === "string" ? security.password : ""
+      ...defaults,
+      // An explicitly stored value always wins; only a missing key falls back
+      // to the default so a brand-new database starts with login required.
+      requireLogin: security.requireLogin === undefined ? defaults.requireLogin : security.requireLogin === true,
+      password: typeof security.password === "string" ? security.password : defaults.password
     },
     settings
   };

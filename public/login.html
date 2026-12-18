@@ -6,119 +6,212 @@
 <meta name="theme-color" content="#0a0a0c"/>
 <link href="/favicon.svg" rel="icon" type="image/svg+xml"/>
 <title>Login - VySSH</title>
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"/>
-<link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <style>
   :root{color-scheme:dark}
+  *{box-sizing:border-box}
+  /* Scrollbar custom seragam */
+  *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+  *::-webkit-scrollbar{width:10px;height:10px}
+  *::-webkit-scrollbar-track{background:transparent}
+  *::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:99px;border:2px solid transparent;background-clip:content-box}
+  *::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.3);background-clip:content-box}
+  *::-webkit-scrollbar-corner{background:transparent}
   html,body{height:100%}
   body{
-    margin:0;
-    background:#0a0a0c;
-    color:#f4f4f6;
+    margin:0;min-height:100dvh;padding:1.5rem;display:flex;overflow:auto;
+    background:#08080a;color:#f4f4f6;
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-    display:flex;align-items:center;justify-content:center;min-height:100dvh;padding:1.5rem;
+    -webkit-font-smoothing:antialiased;
   }
+
+  /* --- Background video --- */
+  .bg{position:fixed;inset:0;z-index:0;overflow:hidden;
+    background:radial-gradient(1100px 700px at 72% 18%,#1c1c24,#08080a 70%)}
+  .bg video{width:100%;height:100%;object-fit:cover}
+  .bg::after{content:"";position:absolute;inset:0;
+    background:linear-gradient(180deg,rgba(6,6,8,.7),rgba(6,6,8,.5) 45%,rgba(6,6,8,.82)),
+               radial-gradient(1000px 600px at 50% 45%,transparent 0%,rgba(6,6,8,.5) 100%)}
+
+  /* --- Login card --- */
   .login-card{
-    width:100%;max-width:380px;padding:2rem;
-    background:#131316;border:1px solid #26262e;border-radius:.75rem;
+    position:relative;z-index:1;margin:auto;width:100%;max-width:390px;
+    padding:2rem 1.85rem 1.5rem;
+    background:rgba(17,17,21,.74);border:1px solid rgba(255,255,255,.1);border-radius:18px;
+    backdrop-filter:blur(20px) saturate(1.3);-webkit-backdrop-filter:blur(20px) saturate(1.3);
+    box-shadow:0 30px 80px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.06);
+    animation:cardIn .45s cubic-bezier(.2,.7,.3,1) both;
   }
-  .brand{letter-spacing:.18em;font-size:.72rem;font-weight:600;color:#9d9daa;text-transform:uppercase}
-  h1{font-size:1.35rem;font-weight:600;margin:.25rem 0 1.25rem}
-  .btn-primary{background:#e5e5e5;border-color:#e5e5e5;color:#0a0a0c;font-weight:600}
-  .btn-primary:hover,.btn-primary:focus{background:#fff;border-color:#fff;color:#0a0a0c}
-  .form-control{background:#0f1117;border-color:#383843;color:#f4f4f6}
-  .form-control:focus{background:#0f1117;border-color:#b8b8b8;color:#f4f4f6;box-shadow:0 0 0 .2rem rgba(255,255,255,.08)}
-  .form-control::placeholder{color:#6b6b78}
-  label{font-size:.85rem;color:#9d9daa}
+  @keyframes cardIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+
+  .brand{display:flex;align-items:center;gap:.6rem;letter-spacing:.16em;font-size:.7rem;font-weight:700;color:#a5a5b2;text-transform:uppercase}
+  .brand-mark{width:26px;height:26px;display:block;border-radius:50%}
+  h1{font-size:1.45rem;font-weight:700;margin:1.1rem 0 .3rem;letter-spacing:-.01em}
+  .sub{margin:0 0 1.4rem;color:#9d9daa;font-size:.87rem;line-height:1.5}
+
+  label{display:block;font-size:.68rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#8b8b98;margin-bottom:.45rem}
+  .field{position:relative;margin-bottom:.85rem}
+  .field .lead{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:#6b6b78;pointer-events:none;display:grid;place-items:center}
+  .field input{
+    width:100%;height:48px;padding:0 46px 0 40px;border:1px solid #383843;border-radius:11px;
+    background:rgba(10,10,13,.82);color:#f4f4f6;font-size:.95rem;outline:0;
+    transition:border-color .15s,box-shadow .15s;
+  }
+  .field input::placeholder{color:#55555f}
+  .field input:focus{border-color:#e5e5e5;box-shadow:0 0 0 3px rgba(255,255,255,.12)}
+  .eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:8px;background:transparent;color:#8b8b98;cursor:pointer}
+  .eye:hover{background:rgba(255,255,255,.07);color:#f4f4f6}
+  .eye .i-eye-off{display:none}
+  .eye.showing .i-eye{display:none}
+  .eye.showing .i-eye-off{display:block}
+
+  .err{display:none;align-items:center;gap:.55rem;margin:0 0 .85rem;padding:.62rem .75rem;border:1px solid rgba(244,63,94,.35);border-radius:10px;background:rgba(244,63,94,.12);color:#fda4af;font-size:.8rem;line-height:1.4}
+  .err.show{display:flex;animation:shake .3s}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+
+  .btn{
+    width:100%;height:48px;display:flex;align-items:center;justify-content:center;gap:.55rem;
+    border:0;border-radius:11px;background:linear-gradient(135deg,#f2f2f2,#c9c9c9);color:#0a0a0c;
+    font-size:.92rem;font-weight:700;cursor:pointer;transition:filter .15s,transform .15s;
+  }
+  .btn:hover{filter:brightness(1.06);transform:translateY(-1px)}
+  .btn:disabled{opacity:.8;cursor:wait;transform:none}
+  .btn .spin{width:15px;height:15px;border:2px solid rgba(10,10,12,.3);border-top-color:#0a0a0c;border-radius:50%;animation:spin .7s linear infinite;display:none}
+  .swal2-popup{border:1px solid #383843!important;border-radius:14px!important;box-shadow:0 24px 80px rgba(0,0,0,.55)!important}
+  .swal2-title{color:#f4f4f6!important;font-size:19px!important}
+  .swal2-html-container{color:#a9a9b5!important;font-size:13px!important}
+  .swal2-success-ring{border-color:rgba(165,220,134,.3)!important}
+  .swal2-progress-steps{background:#19191e!important}
+  .btn.loading .spin{display:block}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  noscript p{color:#9d9daa;font-size:.85rem;margin:.75rem 0}
+  @media (max-width:420px){.login-card{padding:1.6rem 1.25rem 1.25rem}}
+  @media (prefers-reduced-motion:reduce){.login-card{animation:none}.err.show{animation:none}}
 </style>
 </head>
 <body>
+  <div class="bg" aria-hidden="true">
+    <video autoplay muted loop playsinline preload="auto">
+      <source src="/wp/live_wp.mp4" type="video/mp4"/>
+    </video>
+  </div>
+
   <main class="login-card" role="main">
-    <div class="brand">VySSH</div>
-    <h1>Access required</h1>
-    <noscript><p class="text-secondary">JavaScript is required to sign in.</p></noscript>
-    <div id="loginMount"></div>
+    <div class="brand"><img class="brand-mark" src="/favicon.svg" alt="VySSH" width="26" height="26"/> VySSH</div>
+    <h1>Welcome back</h1>
+    <p class="sub">Enter your password to open the dashboard.</p>
+    <noscript><p>JavaScript is required to sign in.</p></noscript>
+
+    <form id="loginForm" novalidate>
+      <label for="password">Password</label>
+      <div class="field">
+        <span class="lead"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+        <input id="password" name="password" type="password" placeholder="Password" autocomplete="current-password" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus/>
+        <button type="button" class="eye" id="togglePw" aria-label="Show password">
+          <svg class="i-eye" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg class="i-eye-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.2A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.8 17.8 0 0 1-3.4 4.4M6.6 6.6A17.4 17.4 0 0 0 2 12s3.5 7 10 7c1.6 0 3-.3 4.3-.9"/></svg>
+        </button>
+      </div>
+      <div class="err" id="loginErr" role="alert"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v5M12 16.5v.01"/></svg><span id="loginErrText">Incorrect password. Try again.</span></div>
+      <button class="btn" id="loginBtn" type="submit"><span class="spin"></span><span id="btnText">Unlock</span></button>
+    </form>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script>
   (function () {
+    var form = document.getElementById('loginForm');
+    var input = document.getElementById('password');
+    var err = document.getElementById('loginErr');
+    var errText = document.getElementById('loginErrText');
+    var btn = document.getElementById('loginBtn');
+    var btnText = document.getElementById('btnText');
+    var busy = false;
+    var unlocked = false;
+
     function redirectHome() { location.replace('/'); }
 
-    async function loginState() {
+    function showError(message) {
+      errText.textContent = message;
+      err.classList.remove('show');
+      void err.offsetWidth; // restart shake animation
+      err.classList.add('show');
+    }
+
+    function setLoading(on) {
+      busy = on;
+      btn.disabled = on;
+      btn.classList.toggle('loading', on);
+      if (on) btnText.textContent = 'Unlocking…';
+      else if (!unlocked) btnText.textContent = 'Unlock';
+    }
+
+    // Gate mati atau sesi masih valid: langsung masuk.
+    fetch('/api/security/state', { cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(function (res) { return res.json(); })
+      .then(function (state) {
+        if (state && state.ok && (!state.requireLogin || state.authenticated)) redirectHome();
+      })
+      .catch(function () { /* tetap tampilkan form */ });
+
+    document.getElementById('togglePw').addEventListener('click', function () {
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      this.classList.toggle('showing', show);
+      this.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      input.focus();
+    });
+
+    input.addEventListener('input', function () { err.classList.remove('show'); });
+
+    form.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      if (busy || unlocked) return;
+      var password = (input.value || '').trim();
+      err.classList.remove('show');
+      if (!password) { showError('Password is required.'); input.focus(); return; }
+
+      setLoading(true);
       try {
-        const res = await fetch('/api/security/state', { cache: 'no-store', headers: { Accept: 'application/json' } });
-        return await res.json();
-      } catch (_) {
-        return null;
-      }
-    }
-
-    async function submitPassword(password) {
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ password: password })
-      });
-      let data = null;
-      try { data = await res.json(); } catch (_) {}
-      return { ok: res.ok && !!(data && data.ok), message: (data && data.message) || '' };
-    }
-
-    (async function () {
-      const state = await loginState();
-
-      // Gate dimatikan atau sesi masih valid: langsung masuk.
-      if (state && state.ok && (!state.requireLogin || state.authenticated)) {
-        redirectHome();
-        return;
-      }
-
-      if (typeof Swal === 'undefined') { return; }
-
-      Swal.fire({
-        title: 'Login',
-        text: 'Enter the access password to open this page.',
-        input: 'password',
-        inputLabel: 'Password',
-        inputPlaceholder: 'Password',
-        inputAttributes: { autocapitalize: 'off', autocorrect: 'off', autocomplete: 'current-password', spellcheck: 'false' },
-        confirmButtonText: 'Unlock',
-        showCancelButton: false,
-        allowOutsideClick: false,
-        allowEscapeKey: false,
-        reverseButtons: true,
-        buttonsStyling: false,
-        customClass: {
-          popup: 'login-swal',
-          confirmButton: 'btn btn-primary'
-        },
-        background: '#131316',
-        color: '#f4f4f6',
-        inputValidator: function (value) {
-          if (!(value || '').trim()) { return 'Password is required.'; }
-        },
-        preConfirm: async function (value) {
-          const result = await submitPassword((value || '').trim());
-          if (!result.ok) {
-            Swal.showValidationMessage('Password salah. Coba lagi.');
-            return false;
+        var res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ password: password })
+        });
+        var data = null;
+        try { data = await res.json(); } catch (_) {}
+        if (res.ok && data && data.ok) {
+          unlocked = true;
+          btn.classList.remove('loading');
+          btnText.textContent = 'Opening dashboard';
+          btn.disabled = true;
+          if (window.Swal) {
+            Swal.fire({
+              icon: 'success',
+              title: 'Login successful',
+              text: 'Opening your dashboard...',
+              customClass: { popup: 'vyssh-login-success' },
+              timer: 900,
+              timerProgressBar: true,
+              showConfirmButton: false,
+              allowOutsideClick: false,
+              background: '#19191e',
+              color: '#f4f4f6'
+            }).then(function () { redirectHome(); });
+          } else {
+            setTimeout(redirectHome, 700);
           }
-          return true;
+          return;
         }
-      }).then(function (result) {
-        if (!result || !result.isConfirmed) { return; }
-        Swal.fire({
-          icon: 'success',
-          title: 'Unlocked',
-          showConfirmButton: false,
-          timer: 700,
-          background: '#131316',
-          color: '#f4f4f6'
-        }).then(redirectHome);
-      });
-    })();
+        showError('Incorrect password. Try again.');
+        input.select();
+        input.focus();
+      } catch (_) {
+        showError('Could not reach the server. Try again.');
+      } finally {
+        if (!unlocked) setLoading(false);
+      }
+    });
   })();
   </script>
 </body>

@@ -9,6 +9,13 @@
 <style>
   :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:#0a0a0c;color:#f4f4f6}
   *{box-sizing:border-box}
+  /* Scrollbar custom seragam */
+  *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+  *::-webkit-scrollbar{width:10px;height:10px}
+  *::-webkit-scrollbar-track{background:transparent}
+  *::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:99px;border:2px solid transparent;background-clip:content-box}
+  *::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.3);background-clip:content-box}
+  *::-webkit-scrollbar-corner{background:transparent}
   body{min-height:100vh;min-height:100dvh;display:grid;place-items:center;margin:0;padding:24px;background:radial-gradient(ellipse at 50% 35%,rgba(255,255,255,.06),transparent 44%),#0a0a0c}
   main{width:min(100%,440px);padding:36px;border:1px solid #26262e;border-radius:16px;background:rgba(19,19,22,.92);text-align:center;box-shadow:0 24px 80px rgba(0,0,0,.4)}
   .code{display:inline-flex;align-items:center;gap:8px;margin-bottom:18px;color:#e5e5e5;font-size:12px;font-weight:700;letter-spacing:.12em}
