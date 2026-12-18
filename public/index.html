@@ -49,7 +49,7 @@
       --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
     }
     *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-    /* Scrollbar custom seragam untuk semua elemen (Webkit/Chromium & Firefox) */
+
     *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
     *::-webkit-scrollbar{width:10px;height:10px}
     *::-webkit-scrollbar-track{background:transparent}
@@ -58,8 +58,7 @@
     *::-webkit-scrollbar-corner{background:transparent}
     html{background:var(--bg);-webkit-text-size-adjust:100%;text-size-adjust:100%}
     body{font-family:var(--font);color:var(--text);min-height:100vh;min-height:100dvh;overflow-x:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
-    /* Wallpaper image.jpg: menempel (fixed) di belakang seluruh UI, di atasnya
-       lapisan gelap supaya teks tetap terbaca. */
+
     body::before{
       content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
       background-image:linear-gradient(180deg,rgba(7,7,9,.78),rgba(7,7,9,.85) 55%,rgba(7,7,9,.92)),url("/wp/image.jpg");
@@ -80,7 +79,7 @@
       background:var(--surface);backdrop-filter:blur(20px) saturate(1.25);-webkit-backdrop-filter:blur(20px) saturate(1.25);border-right:1px solid var(--border);overflow-y:auto;
     }
     .logo{width:44px;height:44px;flex-shrink:0;display:grid;place-items:center;border-radius:var(--radius);background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.06));box-shadow:inset 0 1px 0 rgba(255,255,255,.14);color:var(--accent);font-size:20px}
-    /* Nav tidak full width; menyesuaikan isi */
+
     .nav-menu{display:flex;flex-direction:column;gap:8px;width:fit-content;max-width:100%;margin-inline:auto;align-items:stretch}
     .tab{
       appearance:none;width:52px;height:52px;min-width:52px;min-height:52px;align-self:auto;aspect-ratio:1/1;box-sizing:border-box;padding:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
@@ -88,7 +87,7 @@
       transition:background .18s ease,color .18s ease,box-shadow .18s ease;box-sizing:border-box;
     }
     .tab i{font-size:18px}
-    /* Hover nav/sidebar rapi: kotak penuh seragam, tanpa pergeseran layout */
+
     .tab:hover{color:var(--text);background:var(--surface-3)}
     .tab:focus-visible{outline:2px solid var(--accent-line);outline-offset:2px}
     .tab.active{color:var(--accent-text);background:linear-gradient(135deg,rgba(255,255,255,.15),rgba(255,255,255,.07));box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
@@ -106,7 +105,7 @@
     .page-brand h1{font-size:22px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
     .page-brand p{font-size:12px;color:var(--muted);margin-top:2px}
     .topbar-right{display:flex;align-items:center;gap:10px;flex-shrink:0;min-width:0}
-    /* Tombol notifikasi + badge hitungan (maks 10+) */
+
     .notif-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:11px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);cursor:pointer;text-decoration:none}
     .notif-btn[hidden]{display:none}
     .notif-btn:hover{background:var(--surface-3)}
@@ -171,8 +170,6 @@
     textarea.input{resize:none;font-family:var(--mono);font-size:12.5px;line-height:1.7;padding:12px 14px}
     textarea{resize:none!important}
 
-    /* Tombol pemicu pemilih host: tampil seperti select .input, tetapi
-       membuka pilihan lewat SweetAlert, bukan dropdown native. */
     .host-pick-trigger{
       display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;
       text-align:left;cursor:pointer;-webkit-appearance:none;appearance:none;
@@ -181,7 +178,6 @@
     .host-pick-trigger > i{flex:none;color:var(--faint);font-size:11px;transition:transform .18s}
     .host-pick-trigger:hover:not(:disabled){border-color:var(--accent-line)}
 
-    /* Daftar pilihan host di dalam SweetAlert */
     .host-pick-list{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow-y:auto;padding:2px}
     .host-pick-option{
       display:flex;align-items:center;gap:10px;width:100%;padding:11px 13px;
@@ -229,9 +225,9 @@
     .term-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;min-width:0}
     .term-state{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px;color:var(--muted)}
     .term-state .dot{color:var(--faint)}
-    /* Titik status disembunyikan di terminal toolbar & Settings */
+
     #termDot, #settingsDot { display: none !important; }
-    /* Label status di Settings (pil kosong) dihilangkan */
+
     #panel-settings .settings-state { display: none !important; }
     .term-state span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .terminal-card .card-head .toolbar{flex:1;justify-content:flex-end}
@@ -254,8 +250,7 @@
     .term-session-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:12px;border-top:1px solid #303039}
     .term-session-actions .btn{min-height:38px;justify-content:center}
     .terminal-body{height:clamp(320px,56vh,600px);height:clamp(320px,56dvh,600px);padding:12px 14px;background:#050507}
-    /* Terminal: konten tidak dipotong — bila ada yang melebihi ukuran panel
-       (mismatch saat resize/refit), muncul scrollbar x & y alih-alih terclip. */
+
     #terminal{width:100%;height:100%;overflow:auto;overscroll-behavior:contain}
 
     .desktop-layout{display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -326,7 +321,7 @@
     .fm-actionbar-info span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .fm-actionbar-info i{color:var(--accent)}
     .actions{display:flex;flex-wrap:wrap;gap:10px}
-/* File manager: actions flex, teks di bawah icon */
+
 .fm-actionbar .actions{display:flex;flex-wrap:wrap;gap:8px}
 .fm-actionbar .actions .btn{flex:1 1 0;min-width:76px;height:58px;min-height:58px;flex-direction:column;justify-content:center;gap:6px;padding:10px 8px;box-sizing:border-box}
 
@@ -459,7 +454,6 @@
     .addport-hint.is-unavailable::before{content:'!';border-color:#f87171;color:#f87171}
     select.input{color-scheme:dark}
 
-    /* VNC connect host picker popup (SweetAlert) */
     .vnc-connect-popup.swal2-popup{width:min(460px,calc(100vw - 28px))!important;padding:24px!important;border:1px solid #34343f;border-radius:16px;background:radial-gradient(ellipse at 12% 0%,rgba(255,255,255,.14),transparent 42%),#141419!important;box-shadow:0 24px 80px rgba(0,0,0,.58)}
     .swal2-popup.vnc-connect-popup .vnc-connect-swal-title.swal2-title{padding:0;color:#f4f4f6;font-size:21px;font-weight:750;line-height:1.25;text-align:left!important;margin-bottom:0!important}
     .vnc-connect-swal-html.swal2-html-container{margin:16px 0 0;overflow:visible;text-align:left;padding:0!important}
@@ -477,8 +471,7 @@
     .vnc-connect-select{width:100%;height:46px;margin:0;padding:0 12px;border:1px solid #383843;border-radius:10px;background:#101014;box-shadow:none;color:#f4f4f6;font:12.5px var(--mono);color-scheme:dark;transition:border-color .15s,box-shadow .15s;box-sizing:border-box;appearance:none;background-image:url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b8b98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");background-repeat:no-repeat;background-position:right 12px center;background-size:14px;padding-right:36px}
     .vnc-connect-select:focus{border-color:#e5e5e5;outline:0;box-shadow:0 0 0 3px rgba(255,255,255,.13)}
     .vnc-connect-select option{background:#101014;color:#f4f4f6}
-    /* Versi tombol dari select host: membuka pilihan host via SweetAlert di
-       popup yang sama (bukan dropdown native, bukan popup bersarang). */
+
     .vnc-connect-hostbtn{
       display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;
       font-family:var(--font);font-weight:600;font-size:13px;background-image:none;padding-right:12px;
@@ -486,7 +479,7 @@
     .vnc-connect-hostbtn > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .vnc-connect-hostbtn > i{flex:none;color:#8b8b98;font-size:11px}
     .vnc-connect-hostbtn:hover{border-color:#5a5a68}
-    /* Mode memilih host: sembunyikan aksi konfirmasi, hanya Back + daftar */
+
     .swal2-popup.vnc-connect-popup.vnc-picking .swal2-actions{display:none!important}
     .vnc-connect-port-input{height:52px;display:flex;align-items:center;gap:12px;padding:0 14px;border:1px solid #383843;border-radius:10px;background:#101014;transition:border-color .15s,box-shadow .15s}
     .vnc-connect-port-input:focus-within{border-color:#e5e5e5;box-shadow:0 0 0 3px rgba(255,255,255,.13)}
@@ -495,16 +488,13 @@
     .vnc-connect-port-input input::-webkit-inner-spin-button,.vnc-connect-port-input input::-webkit-outer-spin-button{margin:0;appearance:none}
     .vnc-connect-port-input input::placeholder{color:#555560}
 
-    /* Teks di dalam field rata kiri (menang aturan global SweetAlert yang menengahkan) */
     .swal2-popup.vnc-connect-popup .vnc-connect-form,
     .swal2-popup.vnc-connect-popup .vnc-connect-form *{text-align:left!important}
     .swal2-popup.vnc-connect-popup #swalVncPort,
     .swal2-popup.vnc-connect-popup #swalVncPort::placeholder{text-align:left!important}
 
-    /* Ports: host selector */
     #portsHostSelect{width:auto;max-width:240px;min-width:160px}
 
-    /* Host form popup (SweetAlert) — add / edit SSH host */
     .host-form-popup.swal2-popup{width:min(500px,calc(100vw - 28px))!important;padding:22px!important;border:1px solid #34343f;border-radius:14px;background:#141419!important;box-shadow:0 24px 80px rgba(0,0,0,.58)}
     .host-form-swal-title.swal2-title{padding:0;color:#f4f4f6;font-size:20px;font-weight:750;line-height:1.25;text-align:left}
     .host-form-swal-html.swal2-html-container{margin:14px 0 0;overflow:visible;text-align:left}
@@ -679,7 +669,7 @@
         border-right:0;border-top:1px solid var(--border);overflow:visible;
       }
       .logo,.sidebar-bottom{display:none}
-      /* Mobile: nav bottom full width, tombolnya juga penuh */
+
       .sidebar{
         left:0;right:0;transform:none;
         width:100%;max-width:100%;
@@ -776,7 +766,7 @@
       .terminal-card .card-head .toolbar .btn{flex:0 0 40px}
       .btn-collapse span{display:none}
       .btn-collapse{min-width:40px;padding:0 12px}
-      /* fm-actionbar .actions sekarang flex, bukan grid */
+
       .ports-toolbar-actions{grid-template-columns:minmax(0,1fr)}
       .ports-toolbar-actions .btn{flex:0 0 auto}
       .logs-actions{grid-template-columns:minmax(0,1fr)}
@@ -798,7 +788,6 @@
     @media (prefers-reduced-motion:reduce){
       *,*::before,*::after{animation:none !important;transition:none !important}
     }
-
 
     .swal2-detail {
       margin-top: 12px;
@@ -829,8 +818,7 @@
     .swal2-detail-row.is-ok b { color: #c4b5fd; }
     .swal2-detail-row b a { color: #c4b5fd; text-decoration: none; }
     .swal2-detail-row b a:hover { text-decoration: underline; }
-  
-    
+
     html { scroll-behavior: smooth; }
     body { overscroll-behavior-x: none; }
     button, a, input, select, textarea { touch-action: manipulation; }
@@ -841,8 +829,7 @@
       -webkit-overflow-scrolling: touch;
     }
     .terminal-body .xterm { height: 100%; }
-    /* Viewport xterm: scroll vertikal (scrollback) + horizontal bila baris
-       melebihi lebar panel, supaya tidak ada konten yang terpotong. */
+
     .terminal-body .xterm-viewport { overscroll-behavior: contain; overflow-x: auto; }
     .chart, .logs-chart-wrap canvas { max-width: 100%; }
     img, video, canvas, iframe { max-width: 100%; }
@@ -853,10 +840,10 @@
     .tab { min-width: 0; }
     .tab span { max-width: 100%; overflow: visible; text-overflow: clip; white-space: nowrap; overflow-wrap: normal; word-break: normal; font-size: 9px; line-height: 1.1; }
     .tab { overflow: visible; }
-    /* Nav Settings: ikon + label Settings, teks tidak terpotong */
+
     .nav-menu .tab[data-tab="settings"]::before,
     .nav-menu .tab[data-tab="settings"]::after { content: none; }
-    /* Pesan status di bar Settings dipindahkan ke SweetAlert; tidak tampilkan teks di sini */
+
     #panel-settings .settings-msg { display: none; }
     .input, .desktop-field input { min-width: 0; }
     .modal-card { min-width: 0; }
@@ -919,8 +906,6 @@
       html { scroll-behavior: auto; }
     }
 
-  
-    
     .terminal-card .card-head .toolbar{justify-content:flex-start;margin-left:0}
     .pathbar{display:flex;flex-wrap:nowrap;align-items:stretch;gap:8px}
     .pathbar .input{flex:1 1 0;width:0;min-width:0}
@@ -959,8 +944,6 @@
       .pathbar .btn,.pathbar .btn-icon{flex-basis:36px;width:36px;min-width:36px}
     }
 
-
-    
     .ports-toolbar-actions .btn{
       display:inline-flex;
       align-items:center;
@@ -985,9 +968,7 @@
         margin-left:auto;
       }
     }
-  
 
-    
     .terminal-card .card-head{
       display:flex;
       flex-direction:row;
@@ -1050,7 +1031,6 @@
       .terminal-card .card-head .toolbar>.btn{flex-basis:38px;width:38px;min-width:38px;height:38px}
     }
 
-    
     .fm-toolbar .btn{
       display:flex;
       flex:1 1 0;
@@ -1099,7 +1079,6 @@
     .port-progress-label{margin-top:10px;font-size:12.5px;color:var(--muted,#9d9daa)}
     @keyframes portProgress{0%{margin-left:-35%;width:35%}50%{margin-left:35%;width:55%}100%{margin-left:100%;width:35%}}
 
-  
 @media(max-width:640px){
 }
 @media(max-width:380px){
@@ -1166,26 +1145,21 @@
     .env-badge-secret{color:#fca5a5;background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.25)}
     .env-badge-config{color:#93c5fd;background:rgba(59,130,246,.1);border-color:rgba(59,130,246,.25)}
 
-    /* SweetAlert2: semua subtitle rata tengah (bukan kiri) */
     .swal2-popup .swal2-title,
     .swal2-popup .swal2-html-container,
     .swal2-popup .swal2-content,
     .swal2-popup .swal2-html-container *{text-align:center!important}
 
-    /* ...kecuali pilihan "No Auth" di sweetalert konfigurasi SSH tetap kiri */
     .swal2-popup .swal2-html-container label[for="setupSshNoAuth"],
     .swal2-popup .swal2-html-container label[for="setupSshNoAuth"] *{text-align:left!important}
 
-    /* ...dan form tambah/edit SSH host: judul, label, input & blok No Auth rata kiri */
     .swal2-popup.host-form-popup .host-form-swal-title,
     .swal2-popup.host-form-popup .swal2-html-container,
     .swal2-popup.host-form-popup .swal2-html-container *{text-align:left!important}
 
-    /* ...dan SweetAlert pemilih host (Host profile, Ports): daftar opsi rata kiri */
     .swal2-popup.host-pick-popup .swal2-html-container,
     .swal2-popup.host-pick-popup .swal2-html-container *{text-align:left!important}
 
-    /* ...dan list session terminal: teks (session + deskripsi) rata kiri */
     .swal2-popup.term-session-popup .term-session-list,
     .swal2-popup.term-session-popup .term-session-hint,
     .swal2-popup.term-session-popup .term-session-option,
@@ -1194,14 +1168,12 @@
     .swal2-popup.term-session-popup .term-session-option-copy small,
     .swal2-popup.term-session-popup .term-session-option-copy *{text-align:left!important}
 
-    /* ...dan placeholder/input Add Port rata kiri */
     .swal2-popup #swalPortInput,
     .swal2-popup #swalPortInput::placeholder{text-align:left!important}
-    /* ...dan placeholder Ngrok Authtoken (Add Port) rata kiri */
+
     .swal2-popup #swalNgrokTokenInput,
     .swal2-popup #swalNgrokTokenInput::placeholder{text-align:left!important}
 
-    /* ...dan placeholder field Add Env rata kiri + huruf kecil */
     .swal2-popup #swalEnvKey,
     .swal2-popup #swalEnvValue,
     .swal2-popup #swalEnvKey::placeholder,
@@ -1209,17 +1181,14 @@
     .swal2-popup #swalEnvKey::placeholder,
     .swal2-popup #swalEnvValue::placeholder{text-transform:lowercase!important}
 
-    /* ...dan Import Env rata kiri + huruf kecil */
     .swal2-popup #swalEnvPaste,
     .swal2-popup #swalEnvFile,
     .swal2-popup #swalEnvPaste::placeholder{text-align:left!important}
     .swal2-popup #swalEnvPaste::placeholder{text-transform:lowercase!important}
 
-    /* Settings: tombol di bar Settings rata tengah */
     #panel-settings .set-bar{justify-content:center}
     #panel-settings .set-bar .set-bar-actions{margin-left:0;justify-content:center;flex:1 1 100%;width:100%}
 
-    /* Desktop: bar tombol Settings (save dll) tidak full width; menyesuaikan isi */
     @media (min-width:721px){
       #panel-settings .set-bar{
         width:fit-content;max-width:100%;margin-inline:auto;justify-content:center;
@@ -1227,7 +1196,6 @@
       #panel-settings .set-bar .set-bar-actions{flex:0 1 auto;width:auto}
     }
 
-    /* ===== Multi-SSH: pengalih host di header ===== */
     .host-switch{position:relative}
     .host-switch-btn{
       display:flex;align-items:center;gap:9px;max-width:240px;min-height:38px;
@@ -1270,7 +1238,6 @@
     }
     .host-menu-add:hover{background:var(--surface-3);border-color:var(--accent-line)}
 
-    /* ===== Multi-SSH: pemilih profil host di kartu SSH Server ===== */
     .set-profile-row{display:flex;gap:8px;align-items:center}
     .set-profile-row select,.set-profile-row .host-pick-trigger{flex:1;min-width:0}
     .set-profile-hint{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted)}
@@ -1809,7 +1776,7 @@
 <div class="settings-msg" id="settingsMsg" role="status" aria-live="polite"></div>
 <div class="set-bar-actions">
 <button class="btn btn-sm" id="addEnvBtn" type="button"><i class="fa-solid fa-list"></i> Add env</button>
-<!-- tombol Reload dihapus -->
+
 <button class="btn btn-sm" id="testConnBtn" type="button"><i class="fa-solid fa-plug"></i> Test connection</button>
 <button class="btn btn-primary btn-sm" id="saveSettingsBtn" type="button"><i class="fa-solid fa-floppy-disk"></i> Save &amp; reconnect</button>
 </div>
@@ -1889,7 +1856,6 @@
     }
   })();
 </script>
-
 
 </body>
 

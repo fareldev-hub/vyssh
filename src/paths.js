@@ -4,16 +4,11 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-
 const ROOT = path.resolve(__dirname, "..");
-
-
-
 
 const DATA_DIR = process.env.VYSSH_DATA_DIR
   ? path.resolve(process.env.VYSSH_DATA_DIR)
   : path.join(os.homedir(), ".vyssh-data");
-
 
 const LEGACY_DIR = ROOT;
 
@@ -33,9 +28,6 @@ function ensureDataDir() {
     fs.mkdirSync(paths.dataDir, { recursive: true });
   } catch (_) {}
 }
-
-
-
 
 function migrateLegacyFiles() {
   ensureDataDir();

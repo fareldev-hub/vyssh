@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+
 
 set -euo pipefail
 
@@ -9,8 +9,6 @@ REPO_URL="${REPO_URL:-https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/refs
 
 APP_NAME="vyssh"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.${APP_NAME}}"
-
-
 
 DATA_DIR="${VYSSH_DATA_DIR:-$HOME/.${APP_NAME}-data}"
 BIN_DIR="${BIN_DIR:-}"
@@ -133,8 +131,7 @@ download_project() {
   local backup_config=""
 
   if [ -d "$INSTALL_DIR" ]; then
-    
-    
+
     if [ "$FORCE" = "1" ]; then
       warn "The installation directory will be replaced."
     elif [ -t 0 ]; then
@@ -199,13 +196,10 @@ config_port() {
 setup_config() {
   step "Setting up SSH configuration..."
 
-  
-  
   mkdir -p "$DATA_DIR"
   local db_file="$DATA_DIR/db.json"
   local config_file="$DATA_DIR/config.json"
 
-  
   if [ ! -f "$config_file" ] && [ -f "$INSTALL_DIR/config.json" ]; then
     mv "$INSTALL_DIR/config.json" "$config_file"
     log "Migrated existing config.json to $config_file"

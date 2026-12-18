@@ -1,15 +1,5 @@
 "use strict";
 
-// Rolling chart history persisted next to the other app data (metrics.json)
-// so the CPU and connection-signal charts survive a restart.
-//
-// Each host keeps its own fixed-length window (CPU_MAX / SIGNAL_MAX samples).
-// When the window is full only the oldest sample is dropped per push — the
-// line keeps scrolling smoothly instead of resetting to zero all at once.
-//
-// Samples are taken server-side (one per poll, throttled) so every browser
-// tab sees the same chart and no client can double-count.
-
 const fs = require("fs");
 const { paths, ensureDataDir } = require("./paths");
 
@@ -17,8 +7,6 @@ const CPU_MAX = 30;
 const SIGNAL_MAX = 40;
 const UPTIME_MAX = 30;
 
-// A sample is recorded at most once per interval per host, even when several
-// dashboard tabs poll the same endpoint at the same time.
 const CPU_MIN_INTERVAL = 8000;
 const SIGNAL_MIN_INTERVAL = 4000;
 
@@ -57,7 +45,7 @@ function load() {
       if (cpu.length || signal.length || uptime.length) state.hosts[id] = { cpu, signal, uptime };
     }
   } catch (_) {
-    // First run or unreadable file: start with empty charts.
+
   }
 }
 
@@ -77,7 +65,7 @@ function save() {
     try { fs.chmodSync(tmp, 0o600); } catch (_) {}
     fs.renameSync(tmp, FILE);
   } catch (_) {
-    // Never let chart persistence break a request; the next push retries.
+
   }
 }
 
@@ -90,7 +78,6 @@ function scheduleSave() {
   if (typeof saveTimer.unref === "function") saveTimer.unref();
 }
 
-// Write any pending sample immediately (used on shutdown).
 function flush() {
   if (saveTimer) {
     clearTimeout(saveTimer);
@@ -102,7 +89,7 @@ function flush() {
 function entry(hostId) {
   const id = String(hostId || "default");
   if (!state.hosts[id]) state.hosts[id] = { cpu: [], signal: [], uptime: [] };
-  // Keep the host list bounded, oldest first (object insertion order).
+
   const ids = Object.keys(state.hosts);
   if (ids.length > MAX_HOSTS) {
     for (const stale of ids.slice(0, ids.length - MAX_HOSTS)) delete state.hosts[stale];
@@ -118,19 +105,17 @@ function pushSample(hostId, key, max, value, minInterval) {
   lastPushAt.set(stamp, now);
   const host = entry(id);
   host[key].push(value);
-  // Rolling window: only the samples that fell out of range are dropped.
+
   while (host[key].length > max) host[key].shift();
   scheduleSave();
   return true;
 }
 
-// usagePercent comes from the system info (0-100).
 function pushCpu(hostId, usagePercent) {
   if (usagePercent == null || !Number.isFinite(Number(usagePercent))) return false;
   return pushSample(hostId, "cpu", CPU_MAX, clamp01(Number(usagePercent) / 100, 0), CPU_MIN_INTERVAL);
 }
 
-// Mirrors the dashboard's signal chart values.
 function signalValue(status) {
   if (status === "connected") return 1;
   if (status === "connecting" || status === "reconnecting") return 0.5;

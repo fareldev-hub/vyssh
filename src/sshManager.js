@@ -9,7 +9,7 @@ class SSHManager {
 
     this.client = null;
     this.forwardServer = null;
-    this.status = "disconnected"; 
+    this.status = "disconnected";
     this.lastError = null;
     this.connectedAt = null;
     this.reconnectTimer = null;
@@ -63,7 +63,7 @@ class SSHManager {
       try {
         this.client.end();
       } catch (_) {
-        
+
       }
       this.client = null;
     }
@@ -245,8 +245,6 @@ class SSHManager {
       server.close(() => resolve());
     }).catch(() => {});
   }
-
-
 
   ensureConnected() {
     if (!this.client || this.status !== "connected") {

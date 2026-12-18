@@ -1,7 +1,6 @@
 const { Client } = require("ssh2");
 const { buildSshAuth } = require("./sshAuth");
 
-
 function testSshConnection(config, options = {}) {
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
   const startedAt = Date.now();

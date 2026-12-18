@@ -71,17 +71,11 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
-  // connect-src must allow the npm registry: the header badge and the changelog
-  // page check https://registry.npmjs.org from the browser for new releases.
+
   res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; connect-src 'self' ws: wss: https://registry.npmjs.org https:; img-src 'self' data: https:; font-src 'self' https:;");
   next();
 });
 
-// ---------------------------------------------------------------------------
-// Login gate (App & Security). When "Require login" is enabled the session
-// cookie created by POST /api/login is required for every page, API call and
-// WebSocket. The password itself lives in db.json, never in the browser.
-// ---------------------------------------------------------------------------
 const SESSION_COOKIE = "vyssh_session";
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const loginSessions = new Map();
@@ -97,8 +91,6 @@ const AUTH_EXEMPT_PATHS = new Set([
   "/api/security/state"
 ]);
 
-// Wallpaper/background media is public so the login page can render it
-// before a session exists.
 function isAuthExempt(reqPath) {
   return AUTH_EXEMPT_PATHS.has(reqPath) || reqPath.startsWith("/wp/");
 }
@@ -166,8 +158,6 @@ app.use((req, res, next) => {
   return res.status(401).json({ ok: false, message: "Authentication required" });
 });
 
-// Clean URLs: every page is served without the .html extension and any old
-// .html address redirects, so the extension never shows in the address bar.
 function servePage(file) {
   return (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -189,8 +179,6 @@ app.get("/index.html", (_req, res) => res.redirect(302, "/"));
 
 app.use(express.static(path.join(__dirname, "../public")));
 
-// Multi-SSH: one connection pool per host profile. Every request can target
-// a specific host (query/body "hostId") and falls back to the active host.
 const hostManager = new HostManager(console);
 const projectTunnelManager = new ProjectTunnelManager(console);
 
@@ -221,9 +209,6 @@ const rateMap = new Map();
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_MAX = 100;
 
-// Requests for the bootstrap app script must never be throttled: the page
-// falls back to /404 when /private/web.js cannot be loaded, so letting
-// the rate limiter reject it would send users to the 404 page.
 const RATE_LIMIT_EXEMPT_PATHS = new Set(["/private/web.js"]);
 
 function rateLimiter(req, res, next) {
@@ -266,12 +251,10 @@ app.get("/api/version", (_req, res) => {
   res.json({ ok: true, version: pkg.version, name: pkg.name });
 });
 
-// Latest release on npm: the unscoped "vyssh" package.
 const UPDATE_PACKAGES = ["vyssh"];
 const UPDATE_CHECK_TTL_MS = 10 * 60 * 1000;
 let updateCheckCache = null;
 
-// Full package document: latest tag plus every published version with its date.
 async function fetchNpmPackageInfo(packageName) {
   try {
     const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(packageName)}`, {
@@ -282,8 +265,7 @@ async function fetchNpmPackageInfo(packageName) {
     const doc = await res.json();
     const latest = (doc["dist-tags"] && doc["dist-tags"].latest) || null;
     const times = doc.time || {};
-    // Versions that were unpublished must never appear in the list again,
-    // even while the registry/CDN still serves them briefly.
+
     const unpublished = new Set((times.unpublished && times.unpublished.versions) || []);
     const versions = Object.keys(doc.versions || {})
       .filter((version) => !unpublished.has(version))
@@ -362,7 +344,7 @@ app.get("/api/logs", requireAuth, (req, res) => {
     if (len > 0) fs.readSync(fd, buf, 0, len, size - len);
     text = buf.toString("utf8");
   } catch (_) {
-    
+
   } finally {
     if (fd !== null) {
       try { fs.closeSync(fd); } catch (_) {}
@@ -436,8 +418,7 @@ app.post("/ssh/disconnect", requireAuth, async (req, res) => {
 
 app.post("/ssh/test", requireAuth, async (req, res) => {
   try {
-    // Defaults come from the host profile being edited (falls back to the
-    // active one, which is mirrored into the legacy SSH_* keys).
+
     const targetEntry = hostManager.entry(hostManager.requestHostId(req));
     const saved = targetEntry ? targetEntry.host : readConfig();
     const body = req.body && typeof req.body === "object" ? req.body : {};
@@ -1099,8 +1080,6 @@ function createTerminalSession(hostId) {
   return entry;
 }
 
-// One session per host is always enough to let the dashboard reconnect:
-// used when the browser switches to a host without a terminal session yet.
 function ensureTerminalSession(hostId) {
   const resolved = hostManager.resolveId(hostId);
   if (!resolved) return createTerminalSession("");
@@ -1109,8 +1088,6 @@ function ensureTerminalSession(hostId) {
   return createTerminalSession(resolved);
 }
 
-// Sessions created before any host existed are attached to the first host
-// that shows up (they never opened a shell, so nothing is lost).
 function rebindPendingTerminalSessions() {
   const host = hostManager.entry("");
   if (!host) return;
@@ -1156,17 +1133,14 @@ function projectTunnelPortEntry() {
 }
 
 app.get("/api/terminal/sessions", requireAuth, (req, res) => {
-  // No ?hostId= → every session (used by the session manager); with one,
-  // only the sessions that belong to that host.
+
   const rawFilter = req.query.hostId !== undefined ? String(req.query.hostId) : "";
-  // Asking for a host that was deleted returns nothing instead of silently
-  // falling back to another host's sessions.
+
   if (rawFilter && !hostManager.entries.has(rawFilter)) {
     return res.json({ ok: true, hostId: rawFilter, defaultSessionId: "", sessions: [] });
   }
   const filter = rawFilter ? hostManager.resolveId(rawFilter) : null;
-  // A host without a session yet gets one on demand, so switching the
-  // dashboard to it always finds a shell to attach to.
+
   if (filter && !Array.from(terminalSessions.values()).some((entry) => entry.hostId === filter)) {
     ensureTerminalSession(filter);
   }
@@ -1270,7 +1244,7 @@ app.get("/api/ports", requireAuth, async (req, res) => {
     }
 
     const publicIp = await getPublicIp(ssh, hostId, host);
-    // Exposed ports and tunnels belong to the host they were created on.
+
     const exposedList = readExposedPorts().filter((e) => !e.hostId || e.hostId === hostId);
 
     const tunnels = readTunnels().filter((t) => !t.hostId || t.hostId === hostId);
@@ -1333,7 +1307,7 @@ app.get("/api/ports", requireAuth, async (req, res) => {
         ngrokToken: Boolean(t.ngrokTokenFile)
       };
     } catch (_) {
-      
+
     }
 
     res.json({
@@ -1981,8 +1955,7 @@ wss.on("connection", async (ws, req) => {
     return;
   }
   const terminalSession = sessionEntry.session;
-  // The session belongs to the host it was created for; a removed host is
-  // reported the same way as a disconnected one.
+
   const sessionHost = sessionEntry.hostId ? hostManager.entries.get(sessionEntry.hostId) : null;
   const st = terminalSession.sshManager.getStatus();
   const isConfigured = Boolean(st.sshHost && st.sshUsername) && (!sessionEntry.hostId || Boolean(sessionHost));
@@ -2068,12 +2041,10 @@ function applySettingsUpdates(updates, targetHostId) {
 
   if (next.ADMIN_API_KEY !== undefined) next.ADMIN_API_KEY = sanitizeString(next.ADMIN_API_KEY, 256);
   if (next.NGROK_AUTHTOKEN !== undefined) next.NGROK_AUTHTOKEN = sanitizeString(next.NGROK_AUTHTOKEN, 256);
-  // Written first: hostManager re-reads the file when it stores the profile.
+
   writeConfig(next);
   Object.assign(config, next);
 
-  // SSH_* keys no longer live in the global settings: they belong to the
-  // active host profile (created on the very first setup).
   const hostUpdates = {};
   for (const k of HOST_KEYS) {
     if (Object.prototype.hasOwnProperty.call(updates, k)) hostUpdates[k] = updates[k];
@@ -2152,7 +2123,7 @@ app.post("/api/security", requireAuth, (req, res) => {
     let password = current.password;
     if (body.password !== undefined) password = sanitizeString(body.password, 128);
     writeSecurity({ requireLogin, password });
-    // Every browser has to sign in again with the new credentials.
+
     clearLoginSessions(res);
     res.json({ ok: true, message: "Security settings saved", requireLogin });
   } catch (err) {
@@ -2170,8 +2141,6 @@ app.post("/api/settings", requireAuth, async (req, res) => {
     }
     applySettingsUpdates(updates, b.hostId);
 
-    // Reconnect the host this settings form belongs to (the active one by
-    // default, so the first-run setup keeps working exactly as before).
     const hostId = b.hostId && hostManager.entry(b.hostId) ? String(b.hostId) : hostManager.getActiveId();
     let result = { ok: false };
     let status = hostManager.activeStatus();
@@ -2192,10 +2161,6 @@ app.post("/api/settings", requireAuth, async (req, res) => {
   }
 });
 
-// ---------------------------------------------------------------------------
-// Multi-SSH host profiles: add / edit / delete unlimited servers, connect
-// them concurrently and switch which one the dashboard points at.
-// ---------------------------------------------------------------------------
 app.get("/api/hosts", requireAuth, (_req, res) => {
   res.json({ ok: true, activeHostId: hostManager.getActiveId(), hosts: hostManager.statuses() });
 });
@@ -2206,8 +2171,6 @@ app.post("/api/hosts", requireAuth, async (req, res) => {
     const host = hostManager.add(body);
     rebindPendingTerminalSessions();
 
-    // Connecting can take a while (handshake timeouts), so it keeps running
-    // in the background and the dashboard watches /ssh/status instead.
     let started = false;
     if (body.connect !== false) {
       started = true;
@@ -2285,7 +2248,7 @@ app.post("/api/hosts/:id/connect", requireAuth, async (req, res) => {
   try {
     const entry = hostManager.entry(req.params.id);
     if (!entry) return res.status(404).json({ ok: false, message: "Host not found" });
-    // Reconnect in the background: a dead host must not block the dashboard.
+
     hostManager.reconnect(req.params.id).catch(() => {});
     res.json({
       ok: true,
@@ -2349,7 +2312,6 @@ app.post("/api/settings/reset", requireAuth, async (_req, res) => {
     Object.assign(config, readConfig());
     hostManager.sync();
 
-    // Every terminal session belonged to a host that no longer exists.
     for (const entry of Array.from(terminalSessions.values())) {
       entry.session.close();
       terminalSessions.delete(entry.id);
@@ -2444,7 +2406,7 @@ app.post("/api/settings/import", requireAuth, async (req, res) => {
     const keys = ["PORT", "SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
     const updates = {};
     for (const k of keys) if (parsed[k] !== undefined) updates[k] = parsed[k];
-    // A backup may also carry the full multi-host list.
+
     let importedHosts = 0;
     if (Array.isArray(parsed.HOSTS)) {
       for (const raw of parsed.HOSTS) {
@@ -2452,7 +2414,7 @@ app.post("/api/settings/import", requireAuth, async (req, res) => {
           hostManager.add(raw);
           importedHosts += 1;
         } catch (_) {
-          /* skip invalid profiles */
+
         }
       }
     }
@@ -2499,7 +2461,7 @@ app.use((err, req, res, next) => {
 server.listen(appPort, () => {
   console.log(`[HTTP] Server running at http://localhost:${appPort}`);
   rebindPendingTerminalSessions();
-  // Every saved host connects on its own; they stay online in parallel.
+
   hostManager.startAll().catch((err) => {
     console.error("[SSH] Initial start failed:", err.message);
   });

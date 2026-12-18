@@ -13,9 +13,6 @@
     let vncClient = null;
     let noVncModulePromise = null;
 
-    // --- Multi-SSH state -------------------------------------------------
-    // The dashboard talks to ONE host at a time (the selected one); the
-    // server keeps every host connected in parallel.
     const NEW_HOST = '__new__';
     let sshHosts = [];
     let activeHostId = localStorage.getItem('vyssh_active_host') || '';
@@ -23,7 +20,6 @@
     let hostMenuOpen = false;
     let hostActionBusy = false;
 
-    // Endpoints whose data belongs to a specific SSH host.
     const HOST_SCOPED_PREFIXES = [
       '/ssh/status', '/ssh/reconnect', '/ssh/disconnect',
       '/api/files', '/api/ports', '/api/system', '/api/vnc',
@@ -51,7 +47,6 @@
       return 'vyssh_terminal_session' + (activeHostId ? '_' + activeHostId : '');
     }
 
-    // Each host remembers its own terminal session.
     activeTerminalSessionId = localStorage.getItem(terminalSessionStoreKey()) || '';
 
     function esc(value) {
@@ -79,7 +74,7 @@
 
     async function requestJson(url, options) {
       const opts = options || {};
-      // Every dashboard request is scoped to the selected SSH host.
+
       url = withHost(url);
       if (activeHostId && opts.body && typeof opts.body === 'string' && opts.body.trim().startsWith('{')) {
         try {
@@ -225,8 +220,7 @@
 
     function pushSignal(status, serverHistory) {
       const pending = status === 'connecting' || status === 'reconnecting';
-      // Prefer the history persisted by the server (survives restarts, shared
-      // by every tab); fall back to a local sample until it has data.
+
       if (Array.isArray(serverHistory) && serverHistory.length) {
         signalHistory.splice(0, signalHistory.length, ...serverHistory.slice(-SIGNAL_MAX));
       } else {
@@ -241,8 +235,7 @@
     function setStatusUi(data) {
       const status = data.status || 'disconnected';
       const color = STATUS_COLORS[status] || '#fa4384';
-      
-      
+
       pushSignal(status, data.history && data.history.signal);
 
       $('heroStatus').textContent = '';
@@ -267,7 +260,6 @@
       } catch (_) {}
     }
 
-    // --- Multi-SSH: header switcher + Settings host list -----------------
     let hostSwitching = false;
 
     function hostDotColor(status) {
@@ -289,9 +281,6 @@
       return `${host.SSH_HOST || '-'}${port !== 22 ? ':' + port : ''}`;
     }
 
-    // Pemilih opsi bergaya SweetAlert — pengganti dropdown native.
-    // Dipakai untuk Host profile (Settings) dan pemilih host panel Ports.
-    // Mengembalikan value terpilih, atau null batal/tutup.
     function pickFromList({ title, options, current, emptyText }) {
       if (!options || !options.length) {
         return notifyError(title, emptyText || 'No SSH host yet.').then(() => null);
@@ -329,8 +318,6 @@
       }).then((result) => (result && result.isConfirmed ? result.value : null));
     }
 
-    // Called with every /ssh/status (and host CRUD) response: keeps the
-    // dropdown, the Settings host list and the profile selector in sync.
     function refreshHostUi(data) {
       if (!data || !Array.isArray(data.hosts)) return;
       sshHosts = data.hosts;
@@ -344,7 +331,7 @@
       }
       renderHostMenu();
       renderHostProfileSelect();
-      // Sinkronkan dropdown pemilih host di panel Ports.
+
       renderPortHostSelect();
       const settingsPanel = $('panel-settings');
       if (settingsPanel && settingsPanel.classList.contains('active')) renderHostHint();
@@ -393,8 +380,6 @@
       }).join('');
     }
 
-    // Render pilihan host di tombol trigger SweetAlert (untuk Host profile & Ports).
-    // Setiap host dijadikan opsi di dalam SweetAlert saat tombol diklik.
     function renderHostPickTrigger(selectId) {
       const select = $(selectId);
       if (!select) return;
@@ -411,7 +396,7 @@
       select.value = wanted;
       const label = select.querySelector('.host-pick-value') || select.nextElementSibling?.querySelector('.host-pick-value');
       if (label) label.textContent = labelText;
-      // Simpan data option untuk dibaca picker
+
       select.dataset.pickOptions = JSON.stringify(hostOptions);
     }
 
@@ -423,7 +408,6 @@
       renderHostPickTrigger('setHostProfile');
     }
 
-    // Small live status line under the profile selector in SSH Server.
     function renderHostHint() {
       const hint = $('setHostHint');
       const text = $('setHostHintText');
@@ -494,11 +478,8 @@
       }
     }
 
-    // Everything the dashboard shows belongs to one host: after a switch the
-    // terminal, ports, system info and settings are reloaded for the new one.
     async function onHostSwitched() {
-      // Everything the dashboard shows (terminal included) follows the
-      // host picked in the header dropdown.
+
       activeTerminalSessionId = localStorage.getItem(terminalSessionStoreKey()) || '';
       terminalSessionChoices = [];
       lastTermError = '';
@@ -565,8 +546,6 @@
       showHostFormSweetAlert(hostById(id));
     }
 
-    // Form tambah / edit host via SweetAlert — desain lebih rapi dan
-    // tidak perlu pindah tab ke Settings.
     async function showHostFormSweetAlert(host) {
       const isNew = !host;
       const noAuth = isNew ? false : String(host.SSH_NO_AUTH).toLowerCase() === 'true';
@@ -658,7 +637,6 @@
       });
       if (dismiss || !value) return;
 
-      // Proses simpan / tambah host.
       Swal.fire({
         title: isNew ? 'Menambahkan host…' : 'Menyimpan host…',
         showConfirmButton: false,
@@ -687,7 +665,7 @@
         }
         refreshHostUi(data);
         if (data.status) setStatusUi({ ...data.status, hosts: data.hosts, hostId: data.hostId || activeHostId });
-        // Sinkronkan form Settings bila sedang terbuka.
+
         if ($('panel-settings').classList.contains('active')) {
           renderHostProfileSelect();
           renderHostHint();
@@ -759,7 +737,7 @@
         const data = await requestJson('/api/system');
         if (!data.ok) throw new Error(data.message || 'Failed');
         $('sysPlatform').textContent = data.platform?.pretty || '-';
-        
+
         const sysIp = data.ip || data.host?.ip || data.host?.publicIp || (data.host?.ips || [])[0] || '-';
         if ($('sysHost')) $('sysHost').textContent = sysIp;
         const uptimeSeconds = Number(data.uptime?.seconds);
@@ -786,8 +764,7 @@
         const hasUsage = cpu.usagePercent != null;
         const usage = hasUsage ? Math.round(cpu.usagePercent) : 0;
         $('procTitle').textContent = !cpu.model && gpuName ? 'GPU' : 'CPU';
-        // Same as the signal chart: use the persisted server history when it
-        // exists, otherwise keep sampling locally until it does.
+
         const serverCpu = data.history && data.history.cpu;
         if (Array.isArray(serverCpu) && serverCpu.length) {
           cpuHistory.splice(0, cpuHistory.length, ...serverCpu.slice(-CPU_MAX));
@@ -1128,7 +1105,7 @@
         const query = new URLSearchParams();
         if (addresses.publicIp) query.set('publicIp', addresses.publicIp);
         if (addresses.localIps.length) query.set('localIps', addresses.localIps.join(','));
-        const data = await requestJson('/api/geodash' + (query.size ? `?${query}` : '')); 
+        const data = await requestJson('/api/geodash' + (query.size ? `?${query}` : ''));
         if (!data.ok) throw new Error(data.message || 'Failed to load GeoDash data');
         geoLastData = data;
         const hosts = Array.isArray(data.hosts) ? data.hosts : [];
@@ -1206,7 +1183,6 @@
     }
 
     function setTermStatus(text, color) {
-      // Status SSH tidak ditampilkan di terminal; hanya warna dot yang diubah
       $('termStatus').textContent = '';
       $('termStatus').hidden = true;
       $('termDot').style.color = color;
@@ -1486,7 +1462,6 @@
     async function connectVnc() {
       if (vncClient) return;
 
-      // Tampilkan SweetAlert pemilih host SSH + port VNC sebelum menyambung.
       if (!sshHosts.length) {
         await notifyError('No SSH host', 'Add an SSH host in Settings before connecting to the desktop.');
         return;
@@ -1498,7 +1473,6 @@
       }));
       const defaultHostId = sshHosts.some((h) => h.id === activeHostId) ? activeHostId : sshHosts[0].id;
 
-      // 1. Pilih host via SweetAlert (ganti dropdown native)
       const pickedHostId = await pickFromList({
         title: 'Connect Remote Desktop — SSH Host',
         options: hostOptions,
@@ -1507,7 +1481,6 @@
       });
       if (!pickedHostId) return;
 
-      // 2. Ambil hanya port VNC yang sedang listen pada host terpilih.
       let activeVncPorts;
       try {
         const data = await requestJson(`/api/vnc/ports?hostId=${encodeURIComponent(pickedHostId)}`);
@@ -1539,10 +1512,8 @@
         return;
       }
 
-      // Simpan pilihan port ke input desktop agar konsisten.
       $('vncPort').value = portNumber;
 
-      // Minta ticket VNC untuk host terpilih tanpa mengubah host aktif dashboard.
       const previousHostId = activeHostId;
       activeHostId = pickedHostId;
       let ticketData = null;
@@ -2277,8 +2248,6 @@
     let portsLastData = null;
     let portsMeta = { publicIp: '', filterMode: 'all', shellPid: null, tunnelTools: {}, scope: 'all', hostId: '' };
 
-    // Render daftar host di tombol trigger SweetAlert panel Ports.
-    // Nilai terpilih disimpan di <select id="portsHostSelect"> untuk logika lanjutan.
     function renderPortHostSelect() {
       const select = $('portsHostSelect');
       if (!select) return;
@@ -2286,7 +2255,7 @@
       if (!sshHosts.length) {
         select.value = '';
         select.disabled = true;
-        // Reset tombol trigger label
+
         const triggerLabel = $('portsHostSelect').querySelector('.host-pick-value');
         if (triggerLabel) triggerLabel.textContent = 'No SSH host';
         return;
@@ -2298,14 +2267,13 @@
       }));
       const wanted = hostOptions.some((h) => h.value === current) ? current : (activeHostId || sshHosts[0].id);
       select.value = wanted;
-      // Update trigger button label
+
       const triggerLabel = $('portsHostSelect').querySelector('.host-pick-value');
       if (triggerLabel) triggerLabel.textContent = wanted ? hostTitle(hostById(wanted)) : 'Select host';
-      // Simpan data option untuk dibaca picker
+
       select.dataset.pickOptions = JSON.stringify(hostOptions);
     }
 
-    // Buka SweetAlert pemilih host panel Ports
     $('portsHostSelect')?.addEventListener('click', async () => {
       if ($('portsHostSelect').disabled) return;
       const optionsRaw = $('portsHostSelect').dataset.pickOptions;
@@ -2395,7 +2363,7 @@
       $('portsBody').innerHTML = portsEmpty('fa-spinner fa-spin', 'Loading...');
       if (refreshButton) setBusy(refreshButton, true, 'Refreshing...');
       try {
-        // hostId spesifik → lihat port host itu saja; tanpa hostId → host aktif.
+
         const url = hostId
           ? `/api/ports?scope=all&hostId=${encodeURIComponent(hostId)}`
           : '/api/ports?scope=all';
@@ -2423,10 +2391,6 @@
     }
 
     $('refreshPortsBtn').onclick = () => loadPorts($('portsHostSelect')?.value || undefined);
-
-    // Pemilih host di panel Ports ditangani oleh listener click pada tombol
-    // trigger (lihat renderPortHostSelect) yang memuat port host terpilih
-    // tanpa mengganti host aktif dashboard.
 
     const portsSearchInput = $('portsSearch');
     if (portsSearchInput) {
@@ -2826,8 +2790,6 @@
         if (statusData) refreshHostUi(statusData);
         renderHostProfileSelect();
 
-        // The SSH card edits one profile at a time (the active one by
-        // default); PORT and Ngrok stay global settings.
         const editing = currentEditingHostId();
         fillHostForm(editing === NEW_HOST ? null : hostById(editing));
         $('setAppPort').value = settings.PORT || '3000';
@@ -2939,8 +2901,6 @@
           NGROK_AUTHTOKEN: ngrokToken || (ngrokTokenSaved ? '***' : '')
         };
 
-        // The SSH card targets one profile: a brand new host is created,
-        // an existing one is updated in place.
         const editing = currentEditingHostId();
         let data;
         if (editing === NEW_HOST) {
@@ -2969,7 +2929,7 @@
           : 'Enter Ngrok authtoken';
         if (data.status) setStatusUi({ ...data.status, hosts: data.hosts, hostId: data.hostId || activeHostId });
         if (data.sshOk) {
-          // Pesan tidak ditampilkan di navbar / settings bar; cukup SweetAlert
+
           setSettingsMsg('');
           await notify({
             icon: 'success',
@@ -3109,7 +3069,6 @@
       if (!result.isConfirmed || !result.value) return;
       const values = result.value;
 
-      // Progress bar sweetalert saat konfigurasi SSH dikirim
       Swal.fire({
         title: 'Connecting SSH…',
         html: `<div class="port-progress" role="progressbar" aria-busy="true" aria-label="Connecting SSH"><div class="port-progress-track"><div class="port-progress-fill"></div></div><div class="port-progress-label">Saving configuration &amp; connecting…</div></div>`,
@@ -3151,8 +3110,6 @@
       }
     }
 
-    // Sumber update: paket npm. (Sudah tidak pakai GitHub.)
-    // Nama paket yang benar di registry adalah "vyssh".
     const UPDATE_NPM_PACKAGE = 'vyssh';
     const UPDATE_PACKAGE_URL = `https://registry.npmjs.org/${UPDATE_NPM_PACKAGE}`;
     const UPDATE_PACKAGE_FETCH_URL = `${UPDATE_PACKAGE_URL}/latest`;
@@ -3165,7 +3122,7 @@
       const countEl = $('notifCount');
       if (!btn) return;
       const count = notifications.length;
-      btn.hidden = false; // tombol notifikasi selalu tampil di header
+      btn.hidden = false;
       if (count <= 0) {
         if (countEl) countEl.textContent = '';
         btn.setAttribute('aria-label', 'Notifications');
@@ -3175,19 +3132,16 @@
       btn.setAttribute('aria-label', `Notifications (${count > NOTIF_MAX ? NOTIF_MAX + '+' : count})`);
     }
 
-    // Selalu tampilkan tombol notif sejak awal, walau pengecekan update dilewati
-    // (mis. saat halaman login / gate aktif).
     renderNotifBadge();
 
     async function fetchNpmLatestVersion(packageName) {
       const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`, { cache: 'no-store', headers: { Accept: 'application/json' } });
       if (!res.ok) return null;
       const remote = await res.json();
-      // npm: "version"; juga tangani "dist-tags.latest" bila perlu.
+
       return remote && remote.version ? remote.version : (remote && remote['dist-tags'] && remote['dist-tags'].latest) || null;
     }
 
-    // Pengecekan lewat server (hindari CSP & nama paket ganda).
     async function fetchServerUpdateCheck() {
       try {
         const data = await requestJson('/api/update-check');
@@ -3229,7 +3183,7 @@
           : (await fetchNpmLatestVersion(UPDATE_NPM_PACKAGE)) || (await fetchNpmLatestVersion('vyssh'));
         const updateAvailable = Boolean(current && latest && isVersionOlder(current, latest));
         notifications = updateAvailable ? [{ type: 'update', current, latest, package: fromServer ? fromServer.package : UPDATE_NPM_PACKAGE }] : [];
-        // Simpan untuk halaman changelog
+
         try {
           localStorage.setItem('vyssh_update_latest', updateAvailable ? latest : '');
           localStorage.setItem('vyssh_update_current', current || '');
@@ -3240,9 +3194,6 @@
       } catch (_) { notifications = []; renderNotifBadge(); }
     }
 
-    // Popup update ala halaman changelog, dipindah ke halaman utama agar
-    // user langsung tahu ada versi baru. Ditampilkan sekali per versi
-    // terbaru (disimpan di localStorage) supaya tidak spam setiap refresh.
     function showUpdateAlertOnce(current, latest, pkg) {
       if (typeof Swal === 'undefined' || !latest) return;
       try {
@@ -3285,8 +3236,7 @@
 
     async function bootstrapStatus() {
       try {
-        // The server owns the active host: adopt it before the first
-        // status request so every browser agrees with the CLI.
+
         const hostsData = await requestJson('/api/hosts').catch(() => null);
         if (hostsData && hostsData.ok) {
           activeHostId = hostsData.activeHostId || '';
@@ -3546,7 +3496,6 @@
         const pwEl = $('appPasswordInput');
         const pwValue = pwEl ? pwEl.value.trim() : '';
 
-        // Password & gate disimpan oleh server ke db.json.
         const data = await requestJson('/api/security', jsonPost({
           requireLogin: gateOn,
           password: pwValue
@@ -3562,7 +3511,6 @@
       }
     }
 
-    // Sesi login diverifikasi oleh server lewat cookie HttpOnly (db.json).
     async function isLoginRequired() {
       try {
         const data = await requestJson('/api/security/state');
@@ -3602,7 +3550,7 @@
     }
 
     $('saveSettingsBtn').onclick = saveSettings;
-    // tombol Reload dihapus
+
     $('testConnBtn').onclick = testSshConnection;
     $('resetSettingsBtn').onclick = resetSetup;
     $('projectNgrokBtn').onclick = toggleProjectNgrok;
@@ -3617,23 +3565,20 @@
       };
     });
     $('setNoAuth').onchange = syncNoAuthUi;
-    if ($('appPasswordGate')) $('appPasswordGate').onchange = () => {}; // disimpan via tombol Apply
+    if ($('appPasswordGate')) $('appPasswordGate').onchange = () => {};
     if ($('applyAppSecurityBtn')) $('applyAppSecurityBtn').onclick = applyAppSecurity;
     if ($('addEnvBtn')) $('addEnvBtn').onclick = () => { switchTab('env'); };
     if ($('termPortsBtn')) $('termPortsBtn').onclick = () => { switchTab('ports'); };
     if ($('envAddBtn')) $('envAddBtn').onclick = addEnv;
     if ($('envImportBtn')) $('envImportBtn').onclick = importEnv;
 
-    // Server sudah memblokir halaman ini saat belum login; ini hanya
-    // pengaman kalau sesi kedaluwarsa saat halaman masih terbuka.
     (async () => {
       if (await isLoginRequired()) {
         location.replace('/login');
         return;
       }
       bootstrapStatus().finally(() => {
-        // Terminal sessions belong to a host: wait until the active host is
-        // known so the right session is restored.
+
         loadTerminalSessions()
           .then(() => connectTerminal(false))
           .catch((error) => setTermStatus(error.message || 'Failed to load terminal session', '#ef4444'));

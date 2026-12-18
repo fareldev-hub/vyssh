@@ -10,7 +10,7 @@
 <style>
   :root{color-scheme:dark}
   *{box-sizing:border-box}
-  /* Scrollbar custom seragam */
+
   *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
   *::-webkit-scrollbar{width:10px;height:10px}
   *::-webkit-scrollbar-track{background:transparent}
@@ -25,7 +25,6 @@
     -webkit-font-smoothing:antialiased;
   }
 
-  /* --- Background video --- */
   .bg{position:fixed;inset:0;z-index:0;overflow:hidden;
     background:radial-gradient(1100px 700px at 72% 18%,#1c1c24,#08080a 70%)}
   .bg video{width:100%;height:100%;object-fit:cover}
@@ -33,7 +32,6 @@
     background:linear-gradient(180deg,rgba(6,6,8,.7),rgba(6,6,8,.5) 45%,rgba(6,6,8,.82)),
                radial-gradient(1000px 600px at 50% 45%,transparent 0%,rgba(6,6,8,.5) 100%)}
 
-  /* --- Login card --- */
   .login-card{
     position:relative;z-index:1;margin:auto;width:100%;max-width:390px;
     padding:2rem 1.85rem 1.5rem;
@@ -134,7 +132,7 @@
     function showError(message) {
       errText.textContent = message;
       err.classList.remove('show');
-      void err.offsetWidth; // restart shake animation
+      void err.offsetWidth;
       err.classList.add('show');
     }
 
@@ -146,13 +144,12 @@
       else if (!unlocked) btnText.textContent = 'Unlock';
     }
 
-    // Gate mati atau sesi masih valid: langsung masuk.
     fetch('/api/security/state', { cache: 'no-store', headers: { Accept: 'application/json' } })
       .then(function (res) { return res.json(); })
       .then(function (state) {
         if (state && state.ok && (!state.requireLogin || state.authenticated)) redirectHome();
       })
-      .catch(function () { /* tetap tampilkan form */ });
+      .catch(function () {  });
 
     document.getElementById('togglePw').addEventListener('click', function () {
       var show = input.type === 'password';

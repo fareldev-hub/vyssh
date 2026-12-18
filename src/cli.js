@@ -56,8 +56,8 @@ const PILL_BG = {
 const LEVEL_KINDS = ["ok", "warn", "bad"];
 const LEVEL_COLORS = [C.ok, C.yellow, C.red];
 
-const GRADIENT_START = [192, 192, 192];    
-const GRADIENT_END = [128, 128, 128];     
+const GRADIENT_START = [192, 192, 192];
+const GRADIENT_END = [128, 128, 128];
 
 const COMMANDS = [
   { id: "start", name: "start", aliases: ["run", "monitor", "m"] },
@@ -120,10 +120,7 @@ let monitorStop = null;
 function enterScreen() {
   if (!process.stdout.isTTY || altActive) return;
   altActive = true;
-  
-  
-  
-  
+
   process.stdout.write("\u001b[?1049h\u001b[?25l\u001b[?1000h\u001b[?1006h");
 }
 
@@ -131,7 +128,7 @@ function leaveScreen() {
   if (!process.stdout.isTTY) return;
   if (altActive) {
     altActive = false;
-    
+
     process.stdout.write("\u001b[?1006l\u001b[?1000l\u001b[?1049l");
   }
   process.stdout.write("\u001b[?25h");
@@ -227,7 +224,7 @@ function windowsHostIpv4() {
     }).trim();
     if (mode === "mirrored") return windowsHostIpCache;
   } catch (_) {
-    
+
   }
 
   const ipconfigExecutables = [
@@ -243,7 +240,7 @@ function windowsHostIpv4() {
         return windowsHostIpCache;
       }
     } catch (_) {
-      
+
     }
   }
 
@@ -271,7 +268,7 @@ function windowsHostIpv4() {
         break;
       }
     } catch (_) {
-      
+
     }
   }
 
@@ -429,7 +426,6 @@ function truncate(text, max) {
   const s = String(text || "");
   return s.length > max ? s.slice(0, Math.max(max - 1, 0)) + "…" : s;
 }
-
 
 function truncateWords(text, max) {
   const s = String(text || "");
@@ -793,7 +789,7 @@ function buildCards(state) {
     },
     {
       name: "SSH Connection",
-      
+
       target: ssh.host ? "Encrypted tunnel" : "-",
       metric: sshAvg === null ? "-" : `~${sshAvg}ms`,
       status: sshStatus,
@@ -914,7 +910,7 @@ function kvTable(title, rows, width) {
 function buildInfoTables(state, cols) {
   const sys = state.system;
   const ssh = state.ssh || {};
-  
+
   const sshHist = (state.hist && state.hist.ssh) || [];
   let sshStatusText;
   if (!ssh.host) sshStatusText = "Not configured";
@@ -962,7 +958,6 @@ function overallStatus(cards) {
   return { kind, label };
 }
 
-
 function buildHeader(state, cols, level, cards) {
   const lines = [];
   const overall = overallStatus(cards);
@@ -993,8 +988,6 @@ const LAYOUT_PLANS = [
   { level: 0, tall: false, minCols: 0 }
 ];
 
-
-
 let scrollOffset = 0;
 
 function renderServerMonitor(state) {
@@ -1005,9 +998,6 @@ function renderServerMonitor(state) {
   const perRow = cols >= 114 ? 3 : cols >= 72 ? 2 : 1;
   const cardW = Math.max(Math.floor((cols - 2 - (perRow - 1)) / perRow), 20);
 
-  
-  
-  
   let plan = LAYOUT_PLANS[LAYOUT_PLANS.length - 1];
   let header = buildHeader(state, cols, plan.level, cards);
   for (const p of LAYOUT_PLANS) {
@@ -1025,12 +1015,8 @@ function renderServerMonitor(state) {
   const headerLines = header.slice();
   const fullCards = cards.map((c) => cardLines(c, cardW, plan.tall));
 
-  
-  
-  
   const body = [];
 
-  
   for (let r = 0; r < fullCards.length; r += perRow) {
     const group = fullCards.slice(r, r + perRow);
     for (let i = 0; i < (group[0] ? group[0].length : 0); i++) {
@@ -1040,15 +1026,13 @@ function renderServerMonitor(state) {
 
   const fullLines = [...headerLines, ...body];
 
-  
-  const viewportRows = Math.max(rows - 1, 1); 
+  const viewportRows = Math.max(rows - 1, 1);
   const maxOffset = Math.max(fullLines.length - viewportRows, 0);
   if (scrollOffset > maxOffset) scrollOffset = maxOffset;
   if (scrollOffset < 0) scrollOffset = 0;
 
   const windowed = fullLines.slice(scrollOffset, scrollOffset + viewportRows);
 
-  
   while (windowed.length < viewportRows) windowed.push("");
 
   const scrollHint = maxOffset > 0
@@ -1228,8 +1212,6 @@ async function terminate(pid) {
   }
 }
 
-
-
 function isThisProjectProcess(pid) {
   try {
     if (process.platform !== "win32") {
@@ -1268,9 +1250,9 @@ function findServerPids() {
         const comm = m[2];
         const args = m[3];
         if (pid === process.pid) continue;
-        
+
         if (!/^(?:\S*\/)?node(?:js)?(?:\s|$)/i.test(args)) continue;
-        
+
         if (/(?:^|\s)(?:-e|--eval)(?:\s|$)/.test(args)) continue;
         if (!/(?:^|\s)[^\s]*src[\\/]server\.js(?:\s|$)/.test(args)) continue;
         if (!isThisProjectProcess(pid)) continue;
@@ -1632,7 +1614,6 @@ async function actionUninstall() {
     { label: "Server", value: stopResult.pids ? "Stopped" : "Not running", painter: C.accent },
   ];
 
-  
   let dataRemoved = false;
   try {
     if (fs.existsSync(dataDir)) {
@@ -1649,11 +1630,6 @@ async function actionUninstall() {
     items.push({ label: "Data dir", value: dataDir, painter: C.accent });
   }
 
-  
-  
-  
-  
-  
   const npmInstall = path.basename(path.dirname(ROOT)) === "node_modules";
 
   if (!npmInstall) {
@@ -1663,7 +1639,7 @@ async function actionUninstall() {
       try {
         if (fs.existsSync(binPath)) {
           const content = fs.readFileSync(binPath, "utf8");
-          
+
           if (content.includes(ROOT)) {
             fs.unlinkSync(binPath);
             removedPaths.push(binPath);
@@ -1698,7 +1674,7 @@ async function actionUninstall() {
     }
 
     let dirRemoved = false;
-    
+
     if (fs.existsSync(path.join(ROOT, ".git"))) {
       items.push({
         label: "Install dir",
@@ -1907,9 +1883,6 @@ process.on("uncaughtException", (err) => {
 });
 
 module.exports = { renderServerMonitor, renderWaitingScreen };
-
-
-
 
 if (require.main === module) {
   main().catch((err) => {

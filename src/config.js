@@ -5,9 +5,6 @@ const dotenv = require("dotenv");
 const { paths, ensureDataDir, migrateLegacyFiles } = require("./paths");
 const { readSettings, writeSettings } = require("./db");
 
-
-
-
 ensureDataDir();
 migrateLegacyFiles();
 
@@ -29,16 +26,13 @@ const DEFAULT_CONFIG = {
   EXPOSED_PORTS: [],
   NGROK_AUTHTOKEN: "",
   TUNNELS: [],
-  // Multi-SSH: an unlimited list of host profiles. Every profile uses the
-  // same SSH_* keys as the legacy single-host settings, and the active
-  // profile is mirrored back into those keys so the CLI keeps working.
+
   HOSTS: [],
   ACTIVE_HOST_ID: ""
 };
 
 const SENSITIVE_KEYS = ["SSH_PASSWORD", "SSH_PRIVATE_KEY", "SSH_PRIVATE_KEY_PATH", "ADMIN_API_KEY", "NGROK_AUTHTOKEN"];
 
-// Keys that make up a single host profile.
 const HOST_KEYS = ["SSH_HOST", "SSH_PORT", "SSH_USERNAME", "SSH_PASSWORD", "SSH_PRIVATE_KEY_PATH", "SSH_PRIVATE_KEY", "SSH_NO_AUTH"];
 const HOST_SENSITIVE_KEYS = ["SSH_PASSWORD", "SSH_PRIVATE_KEY"];
 
@@ -129,7 +123,7 @@ function maskConfig(config) {
   for (const key of SENSITIVE_KEYS) {
     if (masked[key]) masked[key] = MASKED_PLACEHOLDER;
   }
-  // Host profiles carry their own credentials.
+
   if (Array.isArray(masked.HOSTS)) masked.HOSTS = masked.HOSTS.map(maskHost);
   return masked;
 }
@@ -143,9 +137,6 @@ function newHostId() {
   return `h_${crypto.randomBytes(6).toString("hex")}`;
 }
 
-// Normalize one SSH host profile. Returns null when the profile cannot be
-// used at all (no host / no username); everything else is kept so a user
-// can store a profile before the credentials are known.
 function normalizeHost(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const host = typeof raw.SSH_HOST === "string" ? raw.SSH_HOST.trim().slice(0, 255) : "";
@@ -179,7 +170,6 @@ function normalizeHosts(list) {
   return hosts;
 }
 
-// Secrets never leave the server: the dashboard receives "***" instead.
 function maskHost(host) {
   const masked = { ...host };
   for (const key of HOST_SENSITIVE_KEYS) {

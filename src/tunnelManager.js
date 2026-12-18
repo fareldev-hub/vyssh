@@ -1,6 +1,5 @@
 "use strict";
 
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const shellQuote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 
@@ -10,7 +9,7 @@ class TunnelManager {
   constructor(sshManager, logger = console) {
     this.sshManager = sshManager;
     this.logger = logger;
-    this.toolsCache = null; 
+    this.toolsCache = null;
   }
 
   exec(cmd, timeout = 20000) {
@@ -258,7 +257,7 @@ class TunnelManager {
       }
       return alive;
     } catch (_) {
-      return new Set(); 
+      return new Set();
     }
   }
 

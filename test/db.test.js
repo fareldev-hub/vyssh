@@ -9,7 +9,6 @@ const path = require("node:path");
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "vyssh-db-"));
 process.env.VYSSH_DATA_DIR = dataDir;
 
-// A legacy config.json must be imported into the new db.json on first run.
 fs.writeFileSync(
   path.join(dataDir, "config.json"),
   JSON.stringify({ PORT: 4321, SSH_HOST: "legacy.example", SSH_USERNAME: "legacy" }),

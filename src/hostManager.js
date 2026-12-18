@@ -1,14 +1,5 @@
 "use strict";
 
-// Multi-SSH registry. Every host profile in settings.HOSTS gets its own
-// SSHManager + TunnelManager, so several servers can stay connected at the
-// same time. Requests pick a host with ?hostId= / body.hostId; when no host
-// is given the active profile is used (that is what the dashboard header
-// dropdown switches).
-//
-// The active profile is always mirrored back into the legacy SSH_* settings
-// keys so `vyssh monitor` (CLI) and older code paths keep working.
-
 const SSHManager = require("./sshManager");
 const TunnelManager = require("./tunnelManager");
 const {
@@ -32,8 +23,6 @@ class HostManager {
     this.sync();
   }
 
-  // --- persistence -------------------------------------------------------
-
   list() {
     return normalizeHosts(readConfig().HOSTS);
   }
@@ -53,7 +42,7 @@ class HostManager {
     if (active) {
       for (const key of HOST_KEYS) cfg[key] = active[key];
     } else {
-      // No host left: the CLI must not keep a stale connection around.
+
       cfg.SSH_HOST = "";
       cfg.SSH_PORT = 22;
       cfg.SSH_USERNAME = "";
@@ -65,16 +54,11 @@ class HostManager {
     writeConfig(cfg);
   }
 
-  // Rebuild the connection pool from the settings stored on disk. Safe to
-  // call at any time: existing SSHManager instances are reused (so open
-  // terminal sessions survive a credential edit) and deleted hosts are
-  // disconnected.
   sync() {
     const cfg = readConfig();
     let hosts = normalizeHosts(cfg.HOSTS);
     let changed = !Array.isArray(cfg.HOSTS) || cfg.HOSTS.length !== hosts.length;
 
-    // First run with the old single-host settings: turn them into a profile.
     if (!hosts.length && (cfg.SSH_HOST || cfg.SSH_USERNAME)) {
       const migrated = normalizeHost({
         id: newHostId(),
@@ -123,13 +107,11 @@ class HostManager {
       try {
         this._persist(hosts, this.getActiveId());
       } catch (_) {
-        /* read-only data dir: keep running from memory */
+
       }
     }
     return hosts;
   }
-
-  // --- lookup ------------------------------------------------------------
 
   resolveId(id) {
     const hosts = this.list();
@@ -169,8 +151,6 @@ class HostManager {
     return this.resolveId(this.requestHostId(req));
   }
 
-  // Placeholder used by terminal sessions when no host exists yet: the
-  // WebSocket layer reports "not connected" instead of crashing.
   stubSsh() {
     return {
       getStatus: () => ({
@@ -193,8 +173,6 @@ class HostManager {
     };
   }
 
-  // --- status ------------------------------------------------------------
-
   statuses() {
     const activeId = this.getActiveId();
     return this.list().map((host) => {
@@ -216,7 +194,7 @@ class HostManager {
     const activeId = this.getActiveId();
     const entry = activeId ? this.entries.get(activeId) : null;
     if (entry) return entry.ssh.getStatus();
-    // No host at all: keep the historical "not configured" shape.
+
     return {
       status: "disconnected",
       connectedAt: null,
@@ -229,8 +207,6 @@ class HostManager {
       localForward: null,
     };
   }
-
-  // --- lifecycle ---------------------------------------------------------
 
   async start(id) {
     const entry = this.entry(id);
@@ -270,8 +246,6 @@ class HostManager {
       )
     );
   }
-
-  // --- CRUD --------------------------------------------------------------
 
   add(raw) {
     const source = { ...(raw && typeof raw === "object" ? raw : {}) };
