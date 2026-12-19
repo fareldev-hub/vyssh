@@ -123,6 +123,7 @@ function createState(hostId) {
     running: false,
     inputRequired: false,
     inputType: "text",
+    interactiveInput: false,
     cwd: ".",
     stream: null,
     logs: [],
@@ -151,9 +152,9 @@ class RuntimeManager {
     const promptText = `${state.promptBuffer}${text}`.slice(-512).replace(/__VYSSH_NEEDS_INPUT__/g, "Password required");
     state.promptBuffer = promptText;
     const passwordPrompt = /(?:password|passphrase|verification code)\s*:\s*$/i.test(promptText);
-    const otherPrompt = /[([]\s*y\s*\/\s*n\s*[)\]]\s*$/i.test(promptText)
-      || /(?:enter|input|type|provide|choose|select)\s+[^:\r\n]{1,80}:\s*$/i.test(promptText)
-      || /(?:continue|proceed|confirm|overwrite)[^\r\n]{0,80}\?\s*$/i.test(promptText);
+    const otherPrompt = /[([]\s*[yn]\s*\/\s*[yn]\s*[)\]]\s*:?\s*$/i.test(promptText)
+      || /(?:enter|input|type|provide|choose|select|masukkan|ketik|pilih|isi)\s+[^:\r\n]{1,80}:\s*$/i.test(promptText)
+      || /(?:continue|proceed|confirm|overwrite|lanjutkan|setuju)[^\r\n]{0,80}\?\s*$/i.test(promptText);
     if (passwordPrompt || otherPrompt) {
       state.inputRequired = true;
       state.inputType = passwordPrompt ? "password" : "text";
@@ -177,11 +178,12 @@ class RuntimeManager {
       running: state.running,
       inputRequired: state.inputRequired,
       inputType: state.inputType,
+      interactiveInput: state.interactiveInput,
       logs
     };
   }
 
-  async start(hostId, sshManager, runtime, command, { restart = false, cwd = ".", installCommand } = {}) {
+  async start(hostId, sshManager, runtime, command, { restart = false, cwd = ".", installCommand, interactiveInput = false } = {}) {
     if (!RUNTIMES[runtime]) throw new Error("Choose a supported runtime type");
     const runCommand = String(command || "").trim();
     if (!runCommand || runCommand.length > 1000 || /[\0\r\n]/.test(runCommand)) {
@@ -211,6 +213,7 @@ class RuntimeManager {
     state.command = runCommand;
     state.installCommand = installText;
     state.cwd = workingDirectory;
+    state.interactiveInput = interactiveInput === true;
     this.states.set(hostId, state);
 
     const client = sshManager.ensureConnected();
@@ -272,7 +275,9 @@ class RuntimeManager {
   sendInput(hostId, value) {
     const state = this.states.get(hostId);
     const input = String(value || "");
-    if (!state?.running || !state.inputRequired || !state.stream) throw new Error("No runtime input is currently requested");
+    if (!state?.running || !state.stream || (!state.inputRequired && !state.interactiveInput)) {
+      throw new Error("No runtime input is currently requested");
+    }
     if (!input || input.length > 1024 || /[\0\r\n]/.test(input)) throw new Error("Input must be a single line of 1,024 characters or fewer");
     state.inputRequired = false;
     state.inputType = "text";

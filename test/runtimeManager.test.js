@@ -115,3 +115,47 @@ test("runtime manager rejects unknown runtime types and multiline commands", asy
   await assert.rejects(manager.start("host-1", sshManager, "node", "echo hi", { cwd: "/tmp\n" }), /Working directory/);
   await assert.rejects(manager.start("host-1", sshManager, "node", "echo hi", { installCommand: "npm install\necho unsafe" }), /Install command/);
 });
+
+test("runtime manager accepts input for interactive run commands without a matched prompt", async () => {
+  const manager = new RuntimeManager();
+  const stream = new FakeStream();
+  const sshManager = {
+    ensureConnected: () => ({
+      exec(_command, _options, callback) {
+        callback(null, stream);
+      }
+    })
+  };
+
+  await manager.start("host-interactive", sshManager, "node", "node index.js", {
+    installCommand: "",
+    interactiveInput: true
+  });
+  assert.equal(manager.snapshot("host-interactive").interactiveInput, true);
+  manager.sendInput("host-interactive", "hello");
+  assert.deepEqual(stream.writes, ["hello\n"]);
+  assert.equal(manager.snapshot("host-interactive").inputRequired, false);
+
+  await manager.start("host-default", sshManager, "node", "node index.js", { installCommand: "" });
+  assert.equal(manager.snapshot("host-default").interactiveInput, false);
+  assert.throws(() => manager.sendInput("host-default", "hello"), /No runtime input is currently requested/);
+});
+
+test("runtime manager detects prompts written in Indonesian and y/n style", async () => {
+  const manager = new RuntimeManager();
+  const state = manager.stateFor("host-2");
+  const writes = [];
+  state.running = true;
+  state.stream = { write: (value) => writes.push(value) };
+
+  manager.appendText(state, "Masukkan nama: ");
+  assert.equal(manager.snapshot("host-2").inputRequired, true);
+  assert.equal(manager.snapshot("host-2").inputType, "text");
+  manager.sendInput("host-2", "farel");
+  assert.deepEqual(writes, ["farel\n"]);
+
+  manager.appendText(state, "Lanjutkan? [y/N] ");
+  assert.equal(manager.snapshot("host-2").inputRequired, true);
+  manager.sendInput("host-2", "y");
+  assert.deepEqual(writes, ["farel\n", "y\n"]);
+});

@@ -271,6 +271,10 @@
     .runtime-setup-form select,.runtime-setup-form input{width:100%;height:42px;padding:0 12px;border:1px solid #383841;border-radius:7px;background:#101014;color:#f4f4f6;font:12px var(--font);transition:border-color .15s,box-shadow .15s}
     .runtime-setup-form .runtime-setup-command{font-family:var(--mono,monospace)}
     .runtime-setup-form select:focus,.runtime-setup-form input:focus{outline:none;border-color:#74747e;box-shadow:0 0 0 3px rgba(255,255,255,.07)}
+    .runtime-setup-form .runtime-setup-toggle{display:flex;align-items:center;gap:9px;padding:10px 11px;border:1px solid #303039;border-radius:8px;background:#1a1a20;cursor:pointer;transition:border-color .15s,background .15s}
+    .runtime-setup-form .runtime-setup-toggle:hover{border-color:#555563;background:#202027}
+    .runtime-setup-form .runtime-setup-toggle input[type="checkbox"]{width:16px;height:16px;flex:0 0 16px;margin:0;accent-color:#b8b8b8;cursor:pointer}
+    .runtime-setup-form .runtime-setup-toggle span{color:#d4d4d8;font-size:11px;font-weight:550;line-height:1.45}
     @media(max-width:900px){.terminal-panels{grid-template-columns:minmax(0,1fr)}}
     @media(max-width:720px){.runtime-body{height:clamp(240px,52vh,480px);height:clamp(240px,52dvh,480px);padding:8px}.runtime-card .card-head{flex-direction:column;align-items:stretch;padding:10px 12px}.runtime-card .card-head .runtime-toolbar{width:100%;justify-content:flex-start;gap:6px}}
     @media(max-width:560px){.runtime-body{height:clamp(200px,60vh,360px);height:clamp(200px,60dvh,360px)}.runtime-card .card-head .runtime-toolbar>.btn{height:38px;padding:0 8px;font-size:10px}}
@@ -735,12 +739,6 @@
       .fm-actionbar .actions .btn{flex:1 1 0;min-width:76px;height:58px;min-height:58px;flex-direction:column;justify-content:center;gap:6px;padding:10px 8px;box-sizing:border-box}
       .fm-actionbar .btn{min-height:42px;padding:0 8px;font-size:11px}
 
-      .ports-head{flex-direction:column;align-items:stretch;gap:10px}
-      .ports-summary{flex-direction:column;align-items:stretch;gap:8px}
-      .ports-search{width:100%;max-width:none}
-      .ports-search .input{height:44px;min-height:44px}
-      .ports-toolbar-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
-      .ports-toolbar-actions .btn{flex:1;min-height:44px;justify-content:center}
       .ports-grid{grid-template-columns:minmax(0,1fr);gap:10px}
       .port-card{padding:14px}
       .port-num{font-size:23px}
@@ -955,13 +953,6 @@
       .pathbar .btn,.pathbar .btn-icon{grid-column:auto;flex:0 0 40px;width:40px;min-width:40px;min-height:44px}
       .fm-toolbar{display:flex;flex-wrap:nowrap}
       .fm-toolbar .btn{flex:1 1 0;min-width:0;min-height:44px}
-      .ports-head{flex-direction:row;align-items:center;flex-wrap:nowrap}
-      .ports-summary{flex:1 1 0;flex-direction:row;align-items:center;min-width:0}
-      .ports-search{width:auto;max-width:none;flex:1 1 0;min-width:0}
-      .ports-search .input{height:44px;min-height:44px;font-size:14px}
-      .ports-toolbar-actions{display:flex;flex:0 0 auto;width:auto;gap:6px}
-      .ports-toolbar-actions .btn{flex:0 0 42px;width:42px;min-width:42px;min-height:44px;padding:0;font-size:0;justify-content:center}
-      .ports-toolbar-actions .btn i{font-size:14px}
     }
     @media(max-width:360px){
       .ports-toolbar-actions .btn{flex-basis:38px;width:38px;min-width:38px}
@@ -1096,6 +1087,19 @@
     #refreshPortsBtn,#addPortBtn{gap:0.5em;padding:0 1.1em;min-width:fit-content;font-size:13.5px}
     #refreshPortsBtn i,#addPortBtn i{margin-right:0.25em;font-size:1em}
     #addPortBtn{min-width:fit-content}
+    @media(max-width:720px){
+      .ports-head{flex-direction:column;align-items:stretch;flex-wrap:wrap;gap:10px}
+      .ports-summary{flex:1 1 auto;flex-direction:column;align-items:stretch;flex-wrap:wrap;gap:8px;min-width:0}
+      .ports-search{flex:1 1 auto;width:100%;max-width:none;min-width:0}
+      .ports-search .input{height:44px;min-height:44px;font-size:16px}
+      .ports-status{display:block}
+      .ports-toolbar-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:0 0 auto;width:100%;gap:8px;align-items:stretch}
+      .ports-toolbar-actions .btn{display:inline-flex;align-items:center;justify-content:center;flex:1;width:auto;min-width:0;min-height:44px;padding:0 12px;gap:8px;font-size:13px;white-space:nowrap}
+      .ports-toolbar-actions .btn i{display:inline-block;font-size:13px;margin:0}
+    }
+    @media(max-width:560px){
+      .ports-toolbar-actions{grid-template-columns:minmax(0,1fr)}
+    }
 
     .port-progress{max-width:360px;margin:4px auto 0;text-align:center}
     .port-progress-track{height:8px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;border:1px solid var(--border-strong,#383843)}
@@ -1232,35 +1236,30 @@
     .host-switch-copy strong{font-size:12.5px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .host-switch-copy small{font-size:10.5px;color:var(--muted);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .host-switch-btn .fa-chevron-down{font-size:10px;color:var(--faint)}
-    .host-menu{
-      position:absolute;top:calc(100% + 9px);right:0;width:310px;z-index:70;
-      background:rgba(24,24,30,.88);border:1px solid var(--border);border-radius:14px;
-      box-shadow:0 20px 45px rgba(0,0,0,.5);padding:9px;
-      backdrop-filter:blur(20px) saturate(1.25);-webkit-backdrop-filter:blur(20px) saturate(1.25);
-    }
-    .host-menu.hidden{display:none}
-    .host-menu-head{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);padding:2px 7px 9px}
-    .host-menu-list{display:flex;flex-direction:column;gap:4px;max-height:320px;overflow:auto}
     .host-menu-empty{padding:16px 8px;text-align:center;font-size:12.5px;color:var(--muted)}
-    .host-row{display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:10px;border:1px solid transparent;cursor:pointer}
+    .host-row{display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:10px;border:1px solid transparent;cursor:pointer;transition:background .15s,border-color .15s}
     .host-row:hover{background:var(--surface-3)}
     .host-row.active{background:rgba(99,102,241,.16);border-color:rgba(99,102,241,.4)}
     .host-row-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--bad)}
     .host-row-copy{display:flex;flex-direction:column;min-width:0;flex:1}
     .host-row-copy strong{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .host-row-copy small{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .host-row-check{flex:none;color:#7ee787;font-size:10px}
     .host-row-actions{display:flex;gap:2px;opacity:.55}
-    .host-row:hover .host-row-actions{opacity:1}
+    .host-row:hover .host-row-actions,.host-row:focus-within .host-row-actions{opacity:1}
     .host-row-btn{width:27px;height:27px;border-radius:8px;border:none;background:transparent;color:var(--text);cursor:pointer;font-size:11px}
     .host-row-btn:hover{background:rgba(255,255,255,.12)}
     .host-row-btn.host-row-danger:hover{background:rgba(250,67,132,.2);color:#ff96b7}
     .host-row-btn:disabled{opacity:.4;cursor:wait}
-    .host-menu-add{
+    @media (hover:none){.host-row-actions{opacity:.9}}
+    .swal2-popup.host-switch-popup{width:min(340px,calc(100vw - 24px))!important;max-width:340px!important;padding:20px!important}
+    .host-switch-head{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin-bottom:10px;color:var(--faint);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase}
+    .host-switch-list{max-height:min(48vh,340px)}
+    .host-switch-add{
       display:flex;align-items:center;justify-content:center;gap:7px;width:100%;
-      margin-top:9px;padding:9px;border-radius:10px;cursor:pointer;font-size:12.5px;
+      margin-top:10px;padding:10px;border-radius:10px;cursor:pointer;font-size:12.5px;
       border:1px dashed var(--border-strong);background:transparent;color:var(--text);
     }
-    .host-menu-add:hover{background:var(--surface-3);border-color:var(--accent-line)}
+    .host-switch-add:hover{background:var(--surface-3);border-color:var(--accent-line)}
 
     .set-profile-row{display:flex;gap:8px;align-items:center}
     .set-profile-row select,.set-profile-row .host-pick-trigger{flex:1;min-width:0}
@@ -1270,7 +1269,6 @@
     .set-profile-hint .dot-status.connecting,.set-profile-hint .dot-status.reconnecting{background:#f59e0b}
     @media (max-width:720px){
       .host-switch-copy strong,.host-switch-copy small{max-width:96px}
-      .host-menu{width:min(310px,calc(100vw - 32px))}
     }
     .geodash-dashboard{display:grid;gap:12px}
     .geodash-head{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:2px}
@@ -1297,7 +1295,7 @@
     .geo-legend-dot{width:8px;height:8px;border-radius:50%;background:#f4f4f6}
     .geo-legend-dot.remote{background:#c9c9cf}
     .geo-legend-line{width:16px;border-top:2px dashed #d9d9df}
-    .geodash-map{height:470px;min-height:340px;background-color:#08090c;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:48px 48px}
+    .geodash-map{flex:1 1 auto;height:auto;min-height:200px;background-color:#08090c;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:48px 48px}
     .geodash-map-caption{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-top:1px solid var(--border);color:var(--muted);font-size:10.5px}
     .geodash-hosts{min-width:0;padding:0;overflow:hidden}
     .geodash-hosts-head{padding:16px 17px;border-bottom:1px solid var(--border)}
@@ -1346,26 +1344,24 @@
     .geodash-matrix-legend .pending{background:#f5be62}
     .geodash-matrix-legend .disconnected{background:#ee6a83}
     .leaflet-container{font-family:var(--font);z-index:0}
-    @keyframes geoSignalDash{to{stroke-dashoffset:-34}}
-    .geodash-map .geo-signal-line{animation:geoSignalDash 1.15s linear infinite;stroke-linecap:round}
+    @keyframes geoSignalDash{to{stroke-dashoffset:-38}}
+    @keyframes geoSignalFade{0%,100%{opacity:.14}42%,58%{opacity:.95}}
+    .geodash-map .geo-signal-line{animation:geoSignalDash 1.15s linear infinite,geoSignalFade 4.4s ease-in-out infinite;stroke-linecap:round}
     .geodash-map .geo-route-pulse,.geodash-map .geo-route-halo,.geodash-map .geo-route-orb,.geodash-map .geo-route-spark{pointer-events:none}
-    .geodash-map .geo-route-pulse,.geodash-map .geo-route-orb,.geodash-map .geo-route-spark{mix-blend-mode:screen}
+    .geodash-map .geo-route-pulse,.geodash-map .geo-route-orb{mix-blend-mode:screen}
     .geodash-stat i{color:#e5e5e5;font-size:13px;width:28px;text-align:center}
     .geodash-stat span{display:grid;gap:2px}
     .geodash-stat small{color:#8e98ad;font-size:9.5px}
     .geodash-stat strong{font:700 16px var(--mono);color:#eef3ff}
-    .geodash-map-card{height:330px}
-    .geodash-map-head,.geodash-hosts header,.geodash-chart-card header{height:42px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px;border-bottom:1px solid var(--border);color:var(--text);font-size:11.5px;font-weight:650}
+    .geodash-map-card{height:330px;display:flex;flex-direction:column}
+    .geodash-map-head,.geodash-hosts header,.geodash-chart-card header{min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px;border-bottom:1px solid var(--border);color:var(--text);font-size:11.5px;font-weight:650}
     .geodash-map-head span,.geodash-hosts header span,.geodash-chart-card header span{color:#77829d;font-size:9px}
-    .geodash-map{height:292px!important;min-height:292px;background:#08090c}
     .geodash-map .leaflet-tile-pane{filter:grayscale(1) invert(.9) brightness(.72) contrast(1.15)}
     .geodash-map .leaflet-control-zoom a{background:#17191c;border-color:#30343a;color:#dce3e8}
     .geodash-map .leaflet-control-attribution{background:rgba(10,10,12,.78);color:#9da6ad}
     @media (max-width:900px){
       .geodash-top-grid{grid-template-columns:minmax(0,1fr)}
       .geodash-host-list{height:auto;max-height:300px;overflow:auto hidden}
-      .geodash-host-list{grid-template-columns:repeat(2,minmax(0,1fr));max-height:none}
-      .geodash-host-item:nth-child(odd){border-right:1px solid var(--border)}
     }
     @media (max-width:720px){
       .geodash-head{align-items:flex-start;flex-direction:column}
@@ -1373,16 +1369,14 @@
       .geodash-stat{min-height:74px;padding:11px}
       .geodash-stat-icon{width:32px;height:32px;flex-basis:32px}
       .geodash-stat-copy strong{font-size:15px}
-      .geodash-map-card,.geodash-map{height:320px!important}
+      .geodash-map-card{height:320px}
     }
     @media (max-width:560px){
       .geodash-stats{grid-template-columns:minmax(0,1fr)}
       .geodash-stat{min-height:64px}
-      .geodash-map-head{align-items:flex-start;flex-direction:column}
+      .geodash-map-head{align-items:flex-start;flex-direction:column;height:auto;min-height:42px;padding:10px 14px;gap:5px}
       .geodash-map-legend{justify-content:flex-start}
-      .geodash-map-card,.geodash-map{height:280px!important}
-      .geodash-host-list{grid-template-columns:minmax(0,1fr)}
-      .geodash-host-item:nth-child(odd){border-right:0}
+      .geodash-map-card{height:300px}
     }
     .runtime-card .term-state{display:inline-flex;align-items:center;gap:6px;width:max-content;max-width:100%;padding:4px 9px;border:1px solid rgba(255,255,255,.1);border-radius:999px;background:rgba(255,255,255,.045);font-size:10px;font-weight:600;line-height:1.2;white-space:nowrap}
     .runtime-card .term-state::before{content:'';width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:#a1a1aa}
@@ -1468,16 +1462,11 @@
 </div>
 <div class="topbar-right">
 <div class="host-switch" id="hostSwitch">
-<button aria-expanded="false" aria-haspopup="listbox" class="host-switch-btn" id="hostSwitchBtn" title="Active SSH host" type="button">
+<button aria-expanded="false" aria-haspopup="dialog" class="host-switch-btn" id="hostSwitchBtn" title="Active SSH host" type="button">
 <span class="host-switch-dot" id="hostSwitchDot"></span>
 <span class="host-switch-copy"><strong id="hostSwitchLabel">No host</strong><small id="hostSwitchSub">Add a server</small></span>
 <i class="fa-solid fa-chevron-down"></i>
 </button>
-<div class="host-menu hidden" id="hostMenu" role="listbox">
-<div class="host-menu-head"><span>SSH hosts</span><span id="hostMenuCount">0</span></div>
-<div class="host-menu-list" id="hostMenuList"></div>
-<button class="host-menu-add" id="hostMenuAdd" type="button"><i class="fa-solid fa-plus"></i> Add SSH host</button>
-</div>
 </div>
 <a aria-label="Notifications" class="notif-btn" href="/changelog" id="notifBtn" title="Changelog"><i class="fa-solid fa-code-branch"></i><span class="notif-count" id="notifCount"></span></a>
 <a class="donate-btn" href="https://trakteer.id/farel_alfarez" rel="noopener noreferrer" target="_blank" title="Support the developer"><i class="fa-solid fa-hand-holding-heart"></i><span>Donate</span></a>

@@ -360,6 +360,30 @@
       if (settingsPanel && settingsPanel.classList.contains('active')) renderHostHint();
     }
 
+    function buildHostMenuRows() {
+      if (!sshHosts.length) return '<div class="host-menu-empty">No SSH host yet. Add your first server.</div>';
+      return sshHosts.map((host) => {
+        const status = host.status || 'disconnected';
+        const isActive = host.id === activeHostId;
+        const busy = hostActionBusy ? ' disabled' : '';
+        return `<div class="host-row${isActive ? ' active' : ''}" data-host="${esc(host.id)}" role="option" aria-selected="${isActive}" title="${esc(hostAddress(host))} · ${esc(status)}">
+          <span class="host-row-dot" style="background:${hostDotColor(status)}"></span>
+          <span class="host-row-copy"><strong>${esc(hostTitle(host))}</strong></span>
+          ${isActive ? '<i aria-hidden="true" class="fa-solid fa-check host-row-check"></i>' : ''}
+          <span class="host-row-actions">
+            <button class="host-row-btn" data-act="toggle" title="${status === 'connected' ? 'Disconnect' : 'Connect'}"${busy}><i class="fa-solid ${status === 'connected' ? 'plug-circle-xmark' : 'plug'}"></i></button>
+            <button class="host-row-btn" data-act="edit" title="Edit host"${busy}><i class="fa-solid fa-pen"></i></button>
+            <button class="host-row-btn host-row-danger" data-act="delete" title="Delete host"${busy}><i class="fa-solid fa-trash"></i></button>
+          </span>
+        </div>`;
+      }).join('');
+    }
+
+    function refreshHostSwitchPopup() {
+      const list = document.querySelector('.host-switch-list');
+      if (list) list.innerHTML = buildHostMenuRows();
+    }
+
     function renderHostMenu() {
       const active = hostById(activeHostId) || sshHosts.find((host) => host.active) || sshHosts[0] || null;
       const label = $('hostSwitchLabel');
@@ -376,31 +400,7 @@
         sub.textContent = status === 'connected' ? hostAddress(active) : status;
         dot.style.background = hostDotColor(status);
       }
-      const count = $('hostMenuCount');
-      if (count) count.textContent = String(sshHosts.length);
-
-      const list = $('hostMenuList');
-      if (!list) return;
-      if (!sshHosts.length) {
-        list.innerHTML = '<div class="host-menu-empty">No SSH host yet. Add your first server.</div>';
-        return;
-      }
-      list.innerHTML = sshHosts.map((host) => {
-        const status = host.status || 'disconnected';
-        const isActive = host.id === activeHostId;
-        const busy = hostActionBusy ? ' disabled' : '';
-        return `<div class="host-row${isActive ? ' active' : ''}" data-host="${esc(host.id)}" role="option" aria-selected="${isActive}">
-          <span class="host-row-dot" style="background:${hostDotColor(status)}"></span>
-          <span class="host-row-copy">
-            <strong>${esc(hostTitle(host))}</strong>
-          </span>
-          <span class="host-row-actions">
-            <button class="host-row-btn" data-act="toggle" title="${status === 'connected' ? 'Disconnect' : 'Connect'}"${busy}><i class="fa-solid ${status === 'connected' ? 'plug-circle-xmark' : 'plug'}"></i></button>
-            <button class="host-row-btn" data-act="edit" title="Edit host"${busy}><i class="fa-solid fa-pen"></i></button>
-            <button class="host-row-btn host-row-danger" data-act="delete" title="Delete host"${busy}><i class="fa-solid fa-trash"></i></button>
-          </span>
-        </div>`;
-      }).join('');
+      refreshHostSwitchPopup();
     }
 
     function renderHostPickTrigger(selectId) {
@@ -554,15 +554,57 @@
     }
 
     function closeHostMenu() {
+      if (!hostMenuOpen) return;
       hostMenuOpen = false;
-      $('hostMenu')?.classList.add('hidden');
       $('hostSwitchBtn')?.setAttribute('aria-expanded', 'false');
+      const popup = Swal.isVisible() ? Swal.getPopup() : null;
+      if (popup?.classList.contains('host-switch-popup')) Swal.close();
     }
 
-    function toggleHostMenu() {
-      hostMenuOpen = !hostMenuOpen;
-      $('hostMenu')?.classList.toggle('hidden', !hostMenuOpen);
-      $('hostSwitchBtn')?.setAttribute('aria-expanded', String(hostMenuOpen));
+    function showHostSwitchPopup() {
+      if (hostMenuOpen || hostActionBusy) return;
+      hostMenuOpen = true;
+      $('hostSwitchBtn')?.setAttribute('aria-expanded', 'true');
+      Swal.fire({
+        title: 'SSH hosts',
+        html: `<div class="host-switch-head"><span>${sshHosts.length} profile${sshHosts.length === 1 ? '' : 's'}</span><span>Tap a host to switch</span></div>
+<div class="host-pick-list host-switch-list">${buildHostMenuRows()}</div>
+<button type="button" class="host-switch-add" id="hostSwitchAdd"><i class="fa-solid fa-plus"></i> Add SSH host</button>`,
+        background: '#19191e',
+        color: '#f4f4f6',
+        showConfirmButton: false,
+        showCancelButton: false,
+        customClass: { popup: 'host-pick-popup host-switch-popup' },
+        didOpen: () => {
+          Swal.getPopup().addEventListener('click', (event) => {
+            const add = event.target.closest('#hostSwitchAdd');
+            if (add) {
+              closeHostMenu();
+              setTimeout(startAddHost, 170);
+              return;
+            }
+            const row = event.target.closest('.host-row');
+            if (!row) return;
+            const id = row.dataset.host;
+            const button = event.target.closest('[data-act]');
+            const act = button?.dataset.act;
+            closeHostMenu();
+            if (!act) {
+              activateHost(id);
+              return;
+            }
+            setTimeout(() => {
+              if (act === 'toggle') toggleHostConnection(id, button);
+              else if (act === 'edit') startEditHost(id);
+              else if (act === 'delete') removeHost(id);
+            }, 170);
+          });
+        },
+        didClose: () => {
+          hostMenuOpen = false;
+          $('hostSwitchBtn')?.setAttribute('aria-expanded', 'false');
+        }
+      });
     }
 
     function startAddHost() {
@@ -727,22 +769,7 @@
       syncNoAuthUi();
     }
 
-    $('hostSwitchBtn')?.addEventListener('click', (event) => { event.stopPropagation(); toggleHostMenu(); });
-    $('hostMenuAdd')?.addEventListener('click', () => startAddHost());
-    $('hostMenuList')?.addEventListener('click', (event) => {
-      const row = event.target.closest('.host-row');
-      if (!row) return;
-      const button = event.target.closest('[data-act]');
-      const id = row.dataset.host;
-      if (!button) { activateHost(id); return; }
-      const act = button.dataset.act;
-      if (act === 'toggle') toggleHostConnection(id, button);
-      else if (act === 'edit') startEditHost(id);
-      else if (act === 'delete') removeHost(id);
-    });
-    document.addEventListener('click', (event) => {
-      if (hostMenuOpen && !$('hostSwitch')?.contains(event.target)) closeHostMenu();
-    });
+    $('hostSwitchBtn')?.addEventListener('click', showHostSwitchPopup);
     $('setNewHostBtn')?.addEventListener('click', () => startAddHost());
     $('setHostProfile')?.addEventListener('click', async () => {
       const optionsRaw = $('setHostProfile').dataset.pickOptions;
@@ -832,6 +859,26 @@
     let geoRouteFrame = 0;
     let geoRouteLastFrame = 0;
     let geoRouteStartTime = 0;
+    let geoMapSignature = '';
+
+    function geoDashMapSignature(data) {
+      const origin = data.origin || {};
+      const hosts = Array.isArray(data.hosts) ? data.hosts : [];
+      return JSON.stringify([
+        origin.publicIp || origin.ip || '',
+        (origin.localIps || []).join(','),
+        hosts.map((host) => [
+          host.id,
+          host.status,
+          host.label || '',
+          host.ip || '',
+          host.location ? `${host.location.latitude},${host.location.longitude}` : '',
+          (host.accesses || []).map((access) =>
+            `${access.user}|${access.source}|${access.since || ''}|${access.location ? `${access.location.latitude},${access.location.longitude}` : ''}`
+          ).join(';')
+        ])
+      ]);
+    }
 
     function ensureGeoMap() {
       if (geoMap) return geoMap;
@@ -999,7 +1046,7 @@
           color: flowColor,
           weight: 2.2,
           opacity: 0.96,
-          dashArray: '6 11',
+          dashArray: '5 14',
           className: 'geo-signal-line'
         }).addTo(geoMapLayer);
 
@@ -1013,7 +1060,7 @@
           className: 'geo-route-pulse'
         }).addTo(geoMapLayer);
         if (pulseLine._path) {
-          pulseLine._path.style.filter = `drop-shadow(0 0 4px ${flowColor}) drop-shadow(0 0 10px ${flowColor})`;
+          pulseLine._path.style.filter = `drop-shadow(0 0 6px ${flowColor})`;
         }
 
         const halo = L.circleMarker(routePoints[0], {
@@ -1025,7 +1072,7 @@
           className: 'geo-route-halo'
         }).addTo(geoMapLayer);
         if (halo._path) {
-          halo._path.style.filter = `blur(3px) drop-shadow(0 0 10px ${flowColor})`;
+          halo._path.style.filter = 'blur(4px)';
         }
 
         const core = L.circleMarker(routePoints[0], {
@@ -1128,8 +1175,8 @@
         });
 
         const spawnWindow = progress > 0.08 && progress < 0.68 && pulse > 0.55;
-        if (spawnWindow && now >= animation.nextEmit && geoRouteParticles.length < 180) {
-          const count = pulse > 0.82 ? 2 : 1;
+        if (spawnWindow && now >= animation.nextEmit && geoRouteParticles.length < 40) {
+          const count = 1;
           for (let index = 0; index < count; index += 1) {
             const angle = Math.random() * Math.PI * 2;
             const speed = 0.18 + Math.random() * 0.55;
@@ -1145,9 +1192,6 @@
               interactive: false,
               className: 'geo-route-spark'
             }).addTo(geoMapLayer);
-            if (marker._path) {
-              marker._path.style.filter = `drop-shadow(0 0 4px ${animation.color}) drop-shadow(0 0 8px ${animation.color})`;
-            }
             geoRouteParticles.push({
               marker,
               lat,
@@ -1159,7 +1203,7 @@
               maxLife: life
             });
           }
-          animation.nextEmit = now + 65 + Math.random() * 90;
+          animation.nextEmit = now + 140 + Math.random() * 160;
         }
       });
 
@@ -1185,6 +1229,10 @@
     function geoRouteAnimationLoop(now) {
       geoRouteFrame = 0;
       if (!$('panel-geodash')?.classList.contains('active') || !geoRouteAnimations.length) return;
+      if (now - geoRouteLastFrame < 32) {
+        geoRouteFrame = requestAnimationFrame(geoRouteAnimationLoop);
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0, (now - geoRouteLastFrame) / 1000));
       geoRouteLastFrame = now;
       updateGeoRouteAnimation(now, dt);
@@ -1498,7 +1546,11 @@
         const connectedCount = hosts.filter((host) => host.status === 'connected').length;
         $('geoConnectedCount').textContent = String(connectedCount);
         $('geoHostCount').textContent = String(hosts.length);
-        $('geoMappedCount').textContent = String(renderGeoDashMap(data));
+        const mapSignature = geoDashMapSignature(data);
+        if (mapSignature !== geoMapSignature) {
+          geoMapSignature = mapSignature;
+          $('geoMappedCount').textContent = String(renderGeoDashMap(data));
+        }
         $('geoUpdated').textContent = `Updated ${new Date(data.updatedAt || Date.now()).toLocaleTimeString()}`;
         renderGeoDashHosts(hosts, data.updatedAt);
         renderGeoActivity(hosts);
@@ -1512,6 +1564,14 @@
     }
 
     $('geoRefreshBtn')?.addEventListener('click', loadGeoDash);
+    let geoMapResizeTimer = 0;
+    window.addEventListener('resize', () => {
+      if (!geoMap || !$('panel-geodash')?.classList.contains('active')) return;
+      clearTimeout(geoMapResizeTimer);
+      geoMapResizeTimer = setTimeout(() => {
+        try { geoMap.invalidateSize({ animate: false }); } catch (_) {}
+      }, 180);
+    });
     if (window.ResizeObserver) {
       const geoChartObserver = new ResizeObserver(() => {
         if (!geoLastData || !$('panel-geodash')?.classList.contains('active')) return;
@@ -1897,9 +1957,9 @@
         const installCommand = typeof saved.installCommand === 'string'
           ? saved.installCommand.slice(0, 1000)
           : RUNTIME_DEFAULTS[runtime].installCommand;
-        return { runtime, command, installCommand, cwd };
+        return { runtime, command, installCommand, cwd, interactiveInput: saved.interactiveInput === true };
       } catch (_) {
-        return { runtime: 'node', command: RUNTIME_DEFAULTS.node.command, installCommand: RUNTIME_DEFAULTS.node.installCommand, cwd: '.' };
+        return { runtime: 'node', command: RUNTIME_DEFAULTS.node.command, installCommand: RUNTIME_DEFAULTS.node.installCommand, cwd: '.', interactiveInput: false };
       }
     }
 
@@ -1937,12 +1997,15 @@
       $('runtimeRestartBtn').disabled = runtimeActionBusy || !activeHostId || !state.running;
       $('runtimeClearBtn').disabled = runtimeActionBusy || !activeHostId || (!logs && !serverLogs.length);
       const inputForm = $('runtimeInputForm');
-      const showInput = !!state.inputRequired && !!state.running;
+      const showInput = !!state.running && (!!state.inputRequired || !!state.interactiveInput);
       inputForm.hidden = !showInput;
       const input = $('runtimeInput');
       const inputType = state.inputType === 'password' ? 'password' : 'text';
       if (input.type !== inputType) input.type = inputType;
       input.autocomplete = inputType === 'password' ? 'current-password' : 'off';
+      input.placeholder = state.inputRequired
+        ? (inputType === 'password' ? 'Password required' : 'Input required')
+        : 'Send input to the running process...';
       if (showInput && document.activeElement !== input) input.focus();
     }
 
@@ -2010,6 +2073,12 @@
           <div class="runtime-setup-field"><label for="runtimeSetupCommand">Run command</label>
             <input class="runtime-setup-command" id="runtimeSetupCommand" maxlength="1000" value="${esc(setup.command)}" />
           </div>
+          <div class="runtime-setup-field"><span class="runtime-setup-label">Input</span>
+            <label class="runtime-setup-toggle" for="runtimeSetupInteractiveInput">
+              <input id="runtimeSetupInteractiveInput" type="checkbox"${setup.interactiveInput ? ' checked' : ''} />
+              <span>Code needs input — keep an input field visible while the runtime is running</span>
+            </label>
+          </div>
         </div>`,
         background: '#19191e',
         color: '#f4f4f6',
@@ -2064,7 +2133,8 @@
             Swal.showValidationMessage('Enter a single-line install command (up to 1,000 characters), or leave it blank to skip.');
             return false;
           }
-          return { runtime, command, installCommand, cwd };
+          const interactiveInput = $('runtimeSetupInteractiveInput').checked === true;
+          return { runtime, command, installCommand, cwd, interactiveInput };
         }
       });
       if (!result.isConfirmed || !result.value) return;

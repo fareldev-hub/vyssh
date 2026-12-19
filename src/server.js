@@ -1206,7 +1206,8 @@ async function startRuntimeRoute(req, res, restart = false) {
     const state = await runtimeManager.start(hostIdFor(req), ssh, body.runtime, body.command, {
       restart,
       cwd: body.cwd,
-      installCommand: body.installCommand
+      installCommand: body.installCommand,
+      interactiveInput: body.interactiveInput === true || body.interactiveInput === "true"
     });
     res.json({ ok: true, ...state });
   } catch (error) {
