@@ -23,17 +23,17 @@
     const HOST_SCOPED_PREFIXES = [
       '/ssh/status', '/ssh/reconnect', '/ssh/disconnect',
       '/api/files', '/api/ports', '/api/system', '/api/vnc',
-      '/api/terminal', '/api/settings'
+      '/api/terminal', '/api/settings', '/api/runtime'
     ];
 
     function isHostScoped(url) {
       return HOST_SCOPED_PREFIXES.some((prefix) => String(url).startsWith(prefix));
     }
 
-    function withHost(url) {
-      if (!activeHostId || !isHostScoped(url) || String(url).includes('hostId=')) return url;
+    function withHost(url, hostId = activeHostId) {
+      if (!hostId || !isHostScoped(url) || String(url).includes('hostId=')) return url;
       const separator = String(url).includes('?') ? '&' : '?';
-      return `${url}${separator}hostId=${encodeURIComponent(activeHostId)}`;
+      return `${url}${separator}hostId=${encodeURIComponent(hostId)}`;
     }
 
     function currentEditingHostId() {
@@ -47,7 +47,27 @@
       return 'vyssh_terminal_session' + (activeHostId ? '_' + activeHostId : '');
     }
 
+    function filePathStoreKey(hostId = activeHostId) {
+      return 'vyssh_files_path' + (hostId ? '_' + hostId : '');
+    }
+
+    function readStoredFilePath(hostId = activeHostId) {
+      try {
+        const saved = localStorage.getItem(filePathStoreKey(hostId));
+        return typeof saved === 'string' && saved.trim() ? saved : '.';
+      } catch (_) {
+        return '.';
+      }
+    }
+
+    function persistFilePath(path, hostId = activeHostId) {
+      try {
+        localStorage.setItem(filePathStoreKey(hostId), path || '.');
+      } catch (_) {}
+    }
+
     activeTerminalSessionId = localStorage.getItem(terminalSessionStoreKey()) || '';
+    currentPath = readStoredFilePath(activeHostId);
 
     function esc(value) {
       return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -72,15 +92,16 @@
       return notify({ icon: 'error', title, text });
     }
 
-    async function requestJson(url, options) {
+    async function requestJson(url, options, hostOverride) {
       const opts = options || {};
+      const hostId = hostOverride === undefined ? activeHostId : hostOverride;
 
-      url = withHost(url);
-      if (activeHostId && opts.body && typeof opts.body === 'string' && opts.body.trim().startsWith('{')) {
+      url = withHost(url, hostId);
+      if (hostId && opts.body && typeof opts.body === 'string' && opts.body.trim().startsWith('{')) {
         try {
           const parsed = JSON.parse(opts.body);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.hostId === undefined && isHostScoped(url)) {
-            parsed.hostId = activeHostId;
+            parsed.hostId = hostId;
             opts.body = JSON.stringify(parsed);
           }
         } catch (_) {}
@@ -328,6 +349,8 @@
       } else if (serverActive && serverActive !== activeHostId && !hostSwitching) {
         activeHostId = serverActive;
         localStorage.setItem('vyssh_active_host', activeHostId);
+        syncFilesForActiveHost();
+        if ($('panel-files').classList.contains('active')) loadFiles(currentPath);
       }
       renderHostMenu();
       renderHostProfileSelect();
@@ -483,9 +506,14 @@
       activeTerminalSessionId = localStorage.getItem(terminalSessionStoreKey()) || '';
       terminalSessionChoices = [];
       lastTermError = '';
+      lastRuntimeLogs = '';
+      latestRuntimeState = { running: false };
       try { term?.reset(); } catch (_) {}
       renderHostMenu();
+      syncFilesForActiveHost();
       await connectTerminal(true).catch(() => {});
+      if ($('panel-files').classList.contains('active')) await loadFiles(currentPath);
+      await loadRuntimeStatus().catch(() => {});
       loadSystem();
       if ($('panel-ports').classList.contains('active')) loadPorts();
       if ($('panel-settings').classList.contains('active')) await loadSettings();
@@ -510,6 +538,7 @@
       try {
         const data = await requestJson(`/api/hosts/${encodeURIComponent(id)}`, { method: 'DELETE' });
         if (!data.ok) throw new Error(data.message || 'Failed to delete host');
+        try { localStorage.removeItem(filePathStoreKey(id)); } catch (_) {}
         refreshHostUi(data);
         if (wasActive) await onHostSwitched();
         else {
@@ -795,10 +824,14 @@
 
     let geoMap = null;
     let geoMapLayer = null;
-    let geoSignalTimers = [];
     let geoLastData = null;
     let geoMapHasFit = false;
     let geoDashBusy = false;
+    let geoRouteAnimations = [];
+    let geoRouteParticles = [];
+    let geoRouteFrame = 0;
+    let geoRouteLastFrame = 0;
+    let geoRouteStartTime = 0;
 
     function ensureGeoMap() {
       if (geoMap) return geoMap;
@@ -817,6 +850,93 @@
         Math.abs(Number(location.latitude)) <= 90 && Math.abs(Number(location.longitude)) <= 180;
     }
 
+    function geoHostColorKey(host) {
+      return String(host.id || host.label || 'SSH host');
+    }
+
+    function geoHostColors(hosts) {
+      const huePalette = [0, 20, 42, 60, 110, 140, 165, 190, 215, 240, 265, 290, 315, 340, 10, 30, 50, 70, 125, 155, 180, 205, 230, 255, 280, 305, 330, 350, 5, 25, 45, 80];
+      const usedHues = new Set();
+      const colors = new Map();
+      [...new Set(hosts.map(geoHostColorKey))].sort().forEach((id, index) => {
+        let hue = huePalette[index] ?? Math.round((index * 137.508) % 360);
+        while (usedHues.has(hue)) hue = (hue + 137) % 360;
+        usedHues.add(hue);
+        colors.set(id, `hsl(${hue} 92% 58%)`);
+      });
+      return colors;
+    }
+
+    function geoUnwrapLongitude(longitude, referenceLongitude) {
+      const lng = Number(longitude);
+      const reference = Number.isFinite(Number(referenceLongitude)) ? Number(referenceLongitude) : 0;
+      const delta = ((lng - reference + 540) % 360 + 360) % 360 - 180;
+      return reference + delta;
+    }
+
+    function geoMapPoint(location, referenceLongitude) {
+      return [
+        Number(location.latitude),
+        geoUnwrapLongitude(location.longitude, referenceLongitude)
+      ];
+    }
+
+    function geoRoutePoints(map, start, end, routeIndex, routeCount) {
+      const zoom = 3;
+      const from = map.project(L.latLng(start[0], start[1]), zoom);
+      const to = map.project(L.latLng(end[0], end[1]), zoom);
+
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const length = Math.hypot(dx, dy);
+      if (length < 1) return [start, end];
+
+      const normalX = -dy / length;
+      const normalY = dx / length;
+      const lane = routeIndex - (routeCount - 1) / 2;
+      const spacing = Math.min(72, 420 / Math.max(1, routeCount - 1));
+      const offset = lane * spacing;
+      const control1 = L.point(from.x + dx / 3 + normalX * offset, from.y + dy / 3 + normalY * offset);
+      const control2 = L.point(from.x + 2 * dx / 3 + normalX * offset, from.y + 2 * dy / 3 + normalY * offset);
+      const points = [];
+
+      for (let step = 0; step <= 48; step += 1) {
+        const t = step / 48;
+        const inverse = 1 - t;
+        const x = inverse ** 3 * from.x + 3 * inverse ** 2 * t * control1.x + 3 * inverse * t ** 2 * control2.x + t ** 3 * to.x;
+        const y = inverse ** 3 * from.y + 3 * inverse ** 2 * t * control1.y + 3 * inverse * t ** 2 * control2.y + t ** 3 * to.y;
+        const location = map.unproject(L.point(x, y), zoom);
+        points.push([location.lat, location.lng]);
+      }
+      points[0] = [Number(start[0]), Number(start[1])];
+      points[points.length - 1] = [Number(end[0]), Number(end[1])];
+      return points;
+    }
+
+    function geoRoutePointAt(points, t) {
+      if (!points.length) return null;
+      if (points.length === 1) return points[0];
+      const clamped = Math.max(0, Math.min(1, t));
+      const scaled = clamped * (points.length - 1);
+      const index = Math.min(points.length - 2, Math.floor(scaled));
+      const ratio = scaled - index;
+      const start = points[index];
+      const end = points[index + 1];
+      return [
+        start[0] + (end[0] - start[0]) * ratio,
+        start[1] + (end[1] - start[1]) * ratio
+      ];
+    }
+
+    function geoRouteSegment(points, fromT, toT, steps = 10) {
+      const segment = [];
+      for (let step = 0; step <= steps; step += 1) {
+        const point = geoRoutePointAt(points, fromT + (toT - fromT) * (step / steps));
+        if (point) segment.push(point);
+      }
+      return segment;
+    }
+
     function geoLocationName(location) {
       return [location?.city, location?.region, location?.country].filter(Boolean).join(', ') || 'Approximate location';
     }
@@ -829,9 +949,12 @@
       address.textContent = ip || 'Public IP unavailable';
       const place = document.createElement('div');
       place.textContent = geoLocationName(location);
+      const accuracy = document.createElement('small');
+      accuracy.className = 'geo-popup-accuracy';
+      accuracy.textContent = location?.accuracy || 'Approximate public-IP geolocation';
       const state = document.createElement('div');
       state.textContent = status;
-      content.append(name, address, place, state);
+      content.append(name, address, place, accuracy, state);
       return content;
     }
 
@@ -842,18 +965,21 @@
         return 0;
       }
       geoMapLayer.clearLayers();
-      geoSignalTimers.forEach((timer) => clearInterval(timer));
-      geoSignalTimers = [];
+      geoRouteAnimations = [];
+      geoRouteParticles = [];
+      geoRouteStartTime = performance.now();
       const origin = data.origin || {};
       const originLocation = validGeoLocation(origin.location) ? origin.location : null;
+      const originPoint = originLocation ? geoMapPoint(originLocation, Number(originLocation.longitude)) : null;
+      const referenceLongitude = originPoint ? originPoint[1] : 0;
       const hosts = Array.isArray(data.hosts) ? data.hosts : [];
       const mappedHosts = hosts.filter((host) => validGeoLocation(host.location));
+      const hostColors = geoHostColors(hosts);
       const coordinates = [];
 
-      if (originLocation) {
-        const point = [Number(originLocation.latitude), Number(originLocation.longitude)];
-        coordinates.push(point);
-        L.circleMarker(point, {
+      if (originPoint) {
+        coordinates.push(originPoint);
+        L.circleMarker(originPoint, {
           radius: 8,
           color: '#f4f4f6',
           weight: 2,
@@ -862,52 +988,98 @@
         }).bindPopup(geoPopup('This device', origin.publicIp || origin.ip, originLocation, `Local IP: ${(origin.localIps || []).join(', ') || 'Unavailable'}`)).addTo(geoMapLayer);
       }
 
+      const routedHosts = originLocation
+        ? mappedHosts.filter((host) => host.status === 'connected')
+        : [];
+      routedHosts.forEach((host, routeIndex) => {
+        const point = geoMapPoint(host.location, referenceLongitude);
+        const flowColor = hostColors.get(geoHostColorKey(host)) || '#ff6b4a';
+        const routePoints = geoRoutePoints(map, originPoint, point, routeIndex, routedHosts.length);
+        L.polyline(routePoints, {
+          color: flowColor,
+          weight: 2.2,
+          opacity: 0.96,
+          dashArray: '6 11',
+          className: 'geo-signal-line'
+        }).addTo(geoMapLayer);
+
+        const pulseLine = L.polyline([routePoints[0]], {
+          color: flowColor,
+          weight: 2,
+          opacity: 0,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false,
+          className: 'geo-route-pulse'
+        }).addTo(geoMapLayer);
+        if (pulseLine._path) {
+          pulseLine._path.style.filter = `drop-shadow(0 0 4px ${flowColor}) drop-shadow(0 0 10px ${flowColor})`;
+        }
+
+        const halo = L.circleMarker(routePoints[0], {
+          radius: 2,
+          stroke: false,
+          fillColor: flowColor,
+          fillOpacity: 0,
+          interactive: false,
+          className: 'geo-route-halo'
+        }).addTo(geoMapLayer);
+        if (halo._path) {
+          halo._path.style.filter = `blur(3px) drop-shadow(0 0 10px ${flowColor})`;
+        }
+
+        const core = L.circleMarker(routePoints[0], {
+          radius: 1,
+          stroke: false,
+          fillColor: '#ffffff',
+          fillOpacity: 0,
+          interactive: false,
+          className: 'geo-route-orb'
+        }).addTo(geoMapLayer);
+
+        geoRouteAnimations.push({
+          points: routePoints,
+          line: pulseLine,
+          halo,
+          core,
+          color: flowColor,
+          duration: 3.8 + (routeIndex % 4) * 0.45,
+          phase: routeIndex * 0.37,
+          nextEmit: 0
+        });
+      });
+      if (geoRouteAnimations.length) startGeoRouteAnimation();
+
       mappedHosts.forEach((host) => {
         const location = host.location;
-        const point = [Number(location.latitude), Number(location.longitude)];
+        const point = geoMapPoint(location, referenceLongitude);
+        const flowColor = hostColors.get(geoHostColorKey(host)) || '#ff6b4a';
+        const accesses = Array.isArray(host.accesses) ? host.accesses : [];
+        const accessSummary = accesses.length
+          ? accesses.map((access) => `${access.user} from ${access.source}`).join(', ')
+          : `Configured SSH account: ${host.configuredUser || 'unknown'}; no active interactive session detected`;
         coordinates.push(point);
-        if (host.status === 'connected' && originLocation) {
-          const originPoint = [Number(originLocation.latitude), Number(originLocation.longitude)];
-          L.polyline([originPoint, point], {
-            color: '#d9d9df',
-            weight: 1.4,
-            opacity: 0.22
-          }).addTo(geoMapLayer);
-          L.polyline([originPoint, point], {
-            color: '#f4f4f6',
-            weight: 2.2,
-            opacity: 0.9,
-            dashArray: '2 14',
-            className: 'geo-signal-line'
-          }).addTo(geoMapLayer);
-
-          const signal = L.circleMarker(originPoint, {
-            radius: 3.2,
-            color: '#ffffff',
-            weight: 1,
-            fillColor: '#e5e5e5',
-            fillOpacity: 1,
-            className: 'geo-signal-dot'
-          }).addTo(geoMapLayer);
-          let progress = 0;
-          const direction = Math.max(0.012, 1 / Math.max(16, Math.abs(point[0] - originPoint[0]) * 16 + Math.abs(point[1] - originPoint[1]) * 8));
-          const timer = setInterval(() => {
-            progress = (progress + direction) % 1;
-            const eased = 0.5 - Math.cos(Math.PI * progress) / 2;
-            signal.setLatLng([
-              originPoint[0] + (point[0] - originPoint[0]) * eased,
-              originPoint[1] + (point[1] - originPoint[1]) * eased
-            ]);
-          }, 50);
-          geoSignalTimers.push(timer);
-        }
+        accesses.filter((access) => validGeoLocation(access.location)).forEach((access) => {
+          const accessPoint = geoMapPoint(access.location, referenceLongitude);
+          coordinates.push(accessPoint);
+          if (host.status === 'connected' && access.source !== (origin.publicIp || origin.ip)) {
+            L.circleMarker(accessPoint, {
+              radius: 5,
+              color: flowColor,
+              weight: 1.6,
+              fillColor: flowColor,
+              fillOpacity: 0.95
+            }).bindPopup(geoPopup(`${access.user} · ${host.label}`, access.source, access.location,
+              `Active SSH session · ${access.tty} · since ${access.since || 'unknown'}`)).addTo(geoMapLayer);
+          }
+        });
         L.circleMarker(point, {
-          radius: 7,
-          color: host.status === 'connected' ? '#f4f4f6' : '#a4a4aa',
+          radius: host.status === 'connected' ? 7 : 6,
+          color: flowColor,
           weight: 2,
-          fillColor: host.status === 'connected' ? '#d9d9df' : '#77777d',
-          fillOpacity: 0.92
-        }).bindPopup(geoPopup(host.label, host.ip, location, host.status)).addTo(geoMapLayer);
+          fillColor: flowColor,
+          fillOpacity: host.status === 'connected' ? 0.95 : 0.42
+        }).bindPopup(geoPopup(host.label, host.ip, location, `${host.status} · ${accessSummary}`)).addTo(geoMapLayer);
       });
 
       if (coordinates.length && (!geoMapHasFit || coordinates.some((point) => !map.getBounds().contains(point)))) {
@@ -915,12 +1087,115 @@
         else map.fitBounds(L.latLngBounds(coordinates).pad(0.18), { maxZoom: 5 });
         geoMapHasFit = true;
       }
-      const mappedPaths = originLocation ? hosts.filter((host) => host.status === 'connected' && validGeoLocation(host.location)).length : 0;
+      const mappedPaths = routedHosts.length;
       const originSummary = origin.country ? `${origin.country} · ${origin.publicIp || origin.ip || 'public IP unavailable'}` : 'Device location unavailable';
       const localSummary = (origin.localIps || []).length ? ` · local ${origin.localIps.join(', ')}` : '';
-      $('geoMapCaption').textContent = `${originSummary}${localSummary} · ${mappedHosts.length} host locations · ${mappedPaths} active SSH paths`;
+      const mappedAccesses = hosts.reduce((count, host) => count + (host.accesses || []).filter((access) => validGeoLocation(access.location)).length, 0);
+      $('geoMapCaption').textContent = `${originSummary}${localSummary} · ${mappedHosts.length} host locations · ${mappedPaths} SSH paths · ${mappedAccesses} interactive access locations · approximate IP geolocation`;
       requestAnimationFrame(() => map.invalidateSize());
       return mappedHosts.length;
+    }
+
+    function updateGeoRouteAnimation(now, dt) {
+      if (!geoMap || !geoMapLayer) return;
+      const elapsed = (now - geoRouteStartTime) / 1000;
+
+      geoRouteAnimations.forEach((animation) => {
+        const points = animation.points;
+        if (!points || points.length < 2) return;
+        const progress = (((elapsed / animation.duration) + animation.phase) % 1 + 1) % 1;
+        const pulse = 0.22 + 0.78 * Math.sin(Math.PI * progress);
+        const point = geoRoutePointAt(points, progress);
+        if (!point) return;
+
+        const tail = Math.max(0, progress - 0.18);
+        animation.line.setLatLngs(geoRouteSegment(points, tail, progress, 12));
+        animation.line.setStyle({
+          weight: 1.4 + 5.2 * pulse,
+          opacity: 0.2 + 0.8 * pulse
+        });
+
+        animation.halo.setLatLng(point);
+        animation.halo.setStyle({
+          radius: 4 + 15 * pulse,
+          fillOpacity: 0.08 + 0.16 * pulse
+        });
+
+        animation.core.setLatLng(point);
+        animation.core.setStyle({
+          radius: 1.4 + 3.2 * pulse,
+          fillOpacity: 0.4 + 0.6 * pulse
+        });
+
+        const spawnWindow = progress > 0.08 && progress < 0.68 && pulse > 0.55;
+        if (spawnWindow && now >= animation.nextEmit && geoRouteParticles.length < 180) {
+          const count = pulse > 0.82 ? 2 : 1;
+          for (let index = 0; index < count; index += 1) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = 0.18 + Math.random() * 0.55;
+            const life = 0.45 + Math.random() * 0.65;
+            const lat = point[0] + (Math.random() - 0.5) * 0.35;
+            const lng = point[1] + (Math.random() - 0.5) * 0.35;
+            const radius = 1.2 + Math.random() * 1.8;
+            const marker = L.circleMarker([lat, lng], {
+              radius,
+              stroke: false,
+              fillColor: animation.color,
+              fillOpacity: 0.95,
+              interactive: false,
+              className: 'geo-route-spark'
+            }).addTo(geoMapLayer);
+            if (marker._path) {
+              marker._path.style.filter = `drop-shadow(0 0 4px ${animation.color}) drop-shadow(0 0 8px ${animation.color})`;
+            }
+            geoRouteParticles.push({
+              marker,
+              lat,
+              lng,
+              baseRadius: radius,
+              vLat: Math.sin(angle) * speed * 0.6 - 0.06,
+              vLng: (Math.cos(angle) * speed) / Math.max(0.25, Math.cos(lat * Math.PI / 180)),
+              life,
+              maxLife: life
+            });
+          }
+          animation.nextEmit = now + 65 + Math.random() * 90;
+        }
+      });
+
+      for (let index = geoRouteParticles.length - 1; index >= 0; index -= 1) {
+        const particle = geoRouteParticles[index];
+        particle.life -= dt;
+        if (particle.life <= 0) {
+          if (geoMapLayer.hasLayer(particle.marker)) geoMapLayer.removeLayer(particle.marker);
+          geoRouteParticles.splice(index, 1);
+          continue;
+        }
+        particle.lat += particle.vLat * dt;
+        particle.lng += particle.vLng * dt;
+        particle.marker.setLatLng([particle.lat, particle.lng]);
+        const alpha = particle.life / particle.maxLife;
+        particle.marker.setStyle({
+          radius: particle.baseRadius * (0.5 + 0.7 * alpha),
+          fillOpacity: alpha * 0.95
+        });
+      }
+    }
+
+    function geoRouteAnimationLoop(now) {
+      geoRouteFrame = 0;
+      if (!$('panel-geodash')?.classList.contains('active') || !geoRouteAnimations.length) return;
+      const dt = Math.min(0.05, Math.max(0, (now - geoRouteLastFrame) / 1000));
+      geoRouteLastFrame = now;
+      updateGeoRouteAnimation(now, dt);
+      geoRouteFrame = requestAnimationFrame(geoRouteAnimationLoop);
+    }
+
+    function startGeoRouteAnimation() {
+      if (geoRouteFrame) return;
+      geoRouteLastFrame = performance.now();
+      if (!geoRouteStartTime) geoRouteStartTime = geoRouteLastFrame;
+      geoRouteFrame = requestAnimationFrame(geoRouteAnimationLoop);
     }
 
     function renderGeoDashHosts(hosts, updatedAt) {
@@ -929,18 +1204,25 @@
         list.innerHTML = '<div class="geodash-empty">No SSH profiles configured.</div>';
         return;
       }
+      const hostColors = geoHostColors(hosts);
       list.innerHTML = `<table class="geodash-host-table">
-        <thead><tr><th>Host</th><th>Last attempt</th><th>Country</th><th>Status</th><th>IP</th></tr></thead>
+        <thead><tr><th>Host</th><th>Last attempt</th><th>Country</th><th>Status</th><th>Interactive SSH sessions / source</th><th>IP</th></tr></thead>
         <tbody>${hosts.map((host) => {
           const state = host.status === 'connected' ? 'connected' : ['connecting', 'reconnecting'].includes(host.status) ? 'pending' : 'disconnected';
           const stamp = host.connectedAt ? new Date(host.connectedAt) : new Date(updatedAt);
           const lastAttempt = Number.isNaN(stamp.getTime()) ? '-' : stamp.toLocaleString([], { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
           const country = host.country || host.location?.country || 'Unknown';
+          const accesses = Array.isArray(host.accesses) ? host.accesses : [];
+          const accessDetails = accesses.length
+            ? accesses.map((access) => `${access.user} · ${access.source}${access.location ? ` · ${geoLocationName(access.location)}` : ' · location unavailable'}`).join(' | ')
+            : `${host.configuredUser || 'Unknown account'} · no active interactive session`;
+          const flowColor = hostColors.get(geoHostColorKey(host)) || '#4dd7bd';
           return `<tr>
-            <td><div class="geodash-host-name"><i class="geodash-host-state ${state}"></i><strong title="${esc(host.label)}">${esc(host.label)}</strong></div><span class="geo-table-address">${esc(host.address || 'Address unavailable')}</span></td>
+            <td><div class="geodash-host-name"><i class="geodash-host-state ${state}"></i><i aria-hidden="true" class="geo-route-swatch" style="background:${flowColor}"></i><strong title="${esc(host.label)}">${esc(host.label)}</strong></div><span class="geo-table-address">${esc(host.address || 'Address unavailable')}</span></td>
             <td><span class="geo-table-ip">${esc(lastAttempt)}</span></td>
             <td><span class="geo-table-ip" title="${esc(country)}">${esc(country)}</span></td>
             <td><span class="geodash-matrix-status">${esc(host.status)}</span></td>
+            <td><span class="geo-table-access" title="${esc(accessDetails)}">${esc(accessDetails)}</span></td>
             <td><span class="geo-table-ip" title="${esc(host.ip || 'Public IP unavailable')}">${esc(host.ip || '-')}</span></td>
           </tr>`;
         }).join('')}</tbody></table>`;
@@ -962,85 +1244,189 @@
       return { ctx, width, height };
     }
 
-    function renderGeoActivity(hosts) {
-      const prepared = setupCanvas($('geoActivityChart'));
+    function geoActivityWithAlpha(color, alpha) {
+      const match = String(color).match(/^hsl\(\s*([\d.]+)[\s,]+([\d.]+)%[\s,]+([\d.]+)%\s*\)$/i);
+      if (match) return `hsla(${match[1]}, ${match[2]}%, ${match[3]}%, ${Math.max(0, Math.min(1, alpha))})`;
+      const hex = String(color).match(/^#([0-9a-f]{6})$/i);
+      if (hex) {
+        const value = parseInt(hex[1], 16);
+        const r = (value >> 16) & 255;
+        const g = (value >> 8) & 255;
+        const b = value & 255;
+        return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`;
+      }
+      return color;
+    }
+
+    function geoActivityTruncate(ctx, text, maxWidth) {
+      if (ctx.measureText(text).width <= maxWidth) return text;
+      let result = text;
+      while (result.length > 1 && ctx.measureText(`${result}…`).width > maxWidth) result = result.slice(0, -1);
+      return `${result}…`;
+    }
+
+    function traceGeoActivityPath(ctx, points) {
+      ctx.beginPath();
+      points.forEach((point, index) => {
+        if (index) ctx.lineTo(point.x, point.y);
+        else ctx.moveTo(point.x, point.y);
+      });
+    }
+
+    function renderGeoActivity(hostInput) {
+      const canvas = $('geoActivityChart');
+      if (!canvas) return;
+      const hosts = Array.isArray(hostInput) ? hostInput : [];
+      const pad = { left: 10, right: 14, top: 14, bottom: 18 };
+      const gap = 4;
+      const laneHeight = 30;
+      const contentHeight = pad.top + pad.bottom + hosts.length * laneHeight + Math.max(0, hosts.length - 1) * gap;
+      const targetHeight = Math.max(182, contentHeight);
+      if (canvas.style.height !== `${targetHeight}px`) canvas.style.height = `${targetHeight}px`;
+
+      const prepared = setupCanvas(canvas);
       if (!prepared) return;
       const { ctx, width, height } = prepared;
-      const pad = { left: 38, right: 12, top: 14, bottom: 24 };
+      const hostColors = geoHostColors(hosts);
+      const labelWidth = Math.max(78, Math.round(width * 0.15));
+      const plotLeft = Math.min(width - 90, labelWidth + 14);
+      const plotRight = width - pad.right;
+      const plotWidth = Math.max(40, plotRight - plotLeft);
+      const availableHeight = height - pad.top - pad.bottom;
 
-      ctx.strokeStyle = 'rgba(229,229,229,.10)';
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,.045)';
       ctx.lineWidth = 1;
-      ['Disconnected','Connecting','Connected'].forEach((label, index) => {
-        const y = pad.top + ((height - pad.top - pad.bottom) / 2) * index;
-        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
-        ctx.fillStyle = '#9a9aa2'; ctx.font = '8.5px monospace'; ctx.textAlign = 'right';
-        ctx.fillText(index === 0 ? '100' : index === 1 ? '50' : '0', pad.left - 7, y + 3);
-      });
-
-      const palette = ['#f4f4f6','#c9c9cf','#a4a4aa','#dedee2','#8d8d94','#b8b8bd'];
-      hosts.forEach((host, hostIndex) => {
-        const samples = (host.activity || host.history || []).slice(-40);
-        if (!samples.length) return;
-        const points = samples.map((value, index) => ({
-          x: pad.left + (index / Math.max(1, samples.length - 1)) * (width - pad.left - pad.right),
-          y: pad.top + (1 - Math.max(0, Math.min(1, value))) * (height - pad.top - pad.bottom)
-        }));
-        const color = palette[hostIndex % palette.length];
-
-        const gradient = ctx.createLinearGradient(0, pad.top, 0, height - pad.bottom);
-        gradient.addColorStop(0, color + '55');
-        gradient.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.setLineDash([2, 5]);
+      for (let index = 0; index <= 4; index += 1) {
+        const x = plotLeft + (plotWidth * index) / 4;
         ctx.beginPath();
-        ctx.moveTo(points[0].x, height - pad.bottom);
-        points.forEach((point) => ctx.lineTo(point.x, point.y));
-        ctx.lineTo(points[points.length - 1].x, height - pad.bottom);
-        ctx.closePath();
-        ctx.fillStyle = gradient;
+        ctx.moveTo(x, pad.top - 2);
+        ctx.lineTo(x, height - pad.bottom + 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      if (!hosts.length) {
+        ctx.fillStyle = '#8b93a0';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('No SSH host activity history yet', width / 2, height / 2);
+        return;
+      }
+
+      const totalLanesHeight = laneHeight * hosts.length + gap * (hosts.length - 1);
+      const startY = pad.top + Math.max(0, (availableHeight - totalLanesHeight) / 2);
+
+      hosts.forEach((host, laneIndex) => {
+        const hostId = geoHostColorKey(host);
+        const color = hostColors.get(hostId) || '#ff6b4a';
+        const laneTop = startY + laneIndex * (laneHeight + gap);
+        const laneBottom = laneTop + laneHeight;
+        const laneCenter = laneTop + laneHeight / 2;
+        const yTop = laneTop + Math.min(5, laneHeight * 0.2);
+        const yBottom = laneBottom - Math.min(4, laneHeight * 0.16);
+
+        ctx.fillStyle = laneIndex % 2 ? 'rgba(255,255,255,.022)' : 'rgba(255,255,255,.036)';
+        ctx.fillRect(plotLeft, laneTop, plotWidth, laneHeight);
+        ctx.strokeStyle = 'rgba(255,255,255,.05)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(plotLeft, laneBottom + gap / 2);
+        ctx.lineTo(plotRight, laneBottom + gap / 2);
+        ctx.stroke();
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = geoActivityWithAlpha(color, 0.2);
+        ctx.beginPath();
+        ctx.arc(18, laneCenter, Math.min(7, laneHeight * 0.4), 0, Math.PI * 2);
         ctx.fill();
-
+        ctx.fillStyle = color;
         ctx.beginPath();
-        points.forEach((point, index) => (index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y)));
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
+        ctx.arc(18, laneCenter, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.font = '9px monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#cbd5df';
+        const label = geoActivityTruncate(ctx, String(host.label || host.SSH_HOST || 'SSH host'), plotLeft - 30);
+        ctx.fillText(label, 27, laneCenter);
+        ctx.restore();
+
+        const samples = (host.activity || host.history || [])
+          .slice(-40)
+          .map((value) => Math.max(0, Math.min(1, Number(value) || 0)));
+        if (!samples.length) {
+          ctx.save();
+          ctx.font = '8.5px monospace';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = 'rgba(154,154,162,.65)';
+          ctx.fillText('No activity history', plotLeft + 8, laneCenter);
+          ctx.restore();
+          return;
+        }
+
+        const yForValue = (value) => yBottom - value * (yBottom - yTop);
+        const points = samples.length === 1
+          ? [{ x: plotLeft, y: yForValue(samples[0]) }, { x: plotRight, y: yForValue(samples[0]) }]
+          : samples.map((value, index) => ({
+              x: plotLeft + (index / (samples.length - 1)) * plotWidth,
+              y: yForValue(value)
+            }));
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, laneBottom);
+        points.forEach((point) => ctx.lineTo(point.x, point.y));
+        ctx.lineTo(points[points.length - 1].x, laneBottom);
+        ctx.closePath();
+        const areaGradient = ctx.createLinearGradient(0, yTop, 0, laneBottom);
+        areaGradient.addColorStop(0, geoActivityWithAlpha(color, 0.18));
+        areaGradient.addColorStop(1, geoActivityWithAlpha(color, 0));
+        ctx.fillStyle = areaGradient;
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        traceGeoActivityPath(ctx, points);
+        ctx.strokeStyle = geoActivityWithAlpha(color, 0.78);
+        ctx.lineWidth = 1.4;
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
         ctx.stroke();
+        ctx.restore();
 
-        const last = points[points.length - 1];
-        ctx.beginPath(); ctx.arc(last.x, last.y, 3, 0, Math.PI * 2);
-        ctx.fillStyle = color; ctx.fill();
-        ctx.strokeStyle = '#151519'; ctx.lineWidth = 1.5; ctx.stroke();
+        const lastPoint = points[points.length - 1];
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = geoActivityWithAlpha(color, 0.22);
+        ctx.beginPath();
+        ctx.arc(lastPoint.x, lastPoint.y, 5.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(lastPoint.x, lastPoint.y, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.75)';
+        ctx.beginPath();
+        ctx.arc(lastPoint.x, lastPoint.y, 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       });
 
-      ctx.fillStyle = '#9a9aa2'; ctx.font = '8.5px monospace'; ctx.textAlign = 'left';
-      ctx.fillText('Persisted activity history', pad.left, height - 7);
-    }
-
-    function aggregate(items, key) {
-      const counts = new Map();
-      items.forEach((item) => { const name = String(key(item) || 'Unknown'); counts.set(name, (counts.get(name) || 0) + 1); });
-      return Array.from(counts, ([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
-    }
-
-    function renderPie(canvasId, legendId, items) {
-      const canvas = $(canvasId);
-      const prepared = setupCanvas(canvas);
-      const legend = $(legendId);
-      if (!prepared) return;
-      const { ctx, width, height } = prepared;
-      if (!items.length) { legend.innerHTML = '<span>No data</span>'; return; }
-      const palette = ['#f4f4f6','#d1d1d6','#adadb3','#e5e5e8','#8f8f95','#c1c1c6','#b0b0b5','#dedee1','#9a9aa0','#cacacf','#7f7f85','#eeeeef'];
-      const cx = width / 2, cy = height / 2, radius = Math.min(width, height) * 0.43;
-      const total = items.reduce((sum, item) => sum + item.value, 0);
-      let start = -Math.PI / 2;
-      const legendRows = [];
-      items.slice(0, 12).forEach((item, index) => {
-        const angle = (item.value / total) * Math.PI * 2;
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, radius, start, start + angle); ctx.closePath();
-        ctx.fillStyle = palette[index % palette.length]; ctx.fill(); start += angle;
-        legendRows.push(`<span><i style="background:${palette[index % palette.length]}"></i><em>${esc(item.name)}</em><b>${item.value}</b></span>`);
-      });
-      legend.innerHTML = legendRows.join('');
+      ctx.save();
+      ctx.fillStyle = '#8b93a0';
+      ctx.font = '8.5px monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText('Persisted activity history', 10, height - 5);
+      ctx.restore();
     }
 
     let deviceAddressCache = null;
@@ -1116,8 +1502,6 @@
         $('geoUpdated').textContent = `Updated ${new Date(data.updatedAt || Date.now()).toLocaleTimeString()}`;
         renderGeoDashHosts(hosts, data.updatedAt);
         renderGeoActivity(hosts);
-        renderPie('geoCountryPie', 'geoCountryLegend', aggregate(hosts, (host) => host.country || host.location?.country || 'Unknown'));
-        renderPie('geoHostPie', 'geoHostLegend', aggregate(hosts, (host) => host.label));
       } catch (error) {
         $('geoUpdated').textContent = 'Update failed';
         $('geoMapCaption').textContent = error.message || 'Unable to load GeoDash data';
@@ -1133,10 +1517,8 @@
         if (!geoLastData || !$('panel-geodash')?.classList.contains('active')) return;
         const hosts = Array.isArray(geoLastData.hosts) ? geoLastData.hosts : [];
         renderGeoActivity(hosts);
-        renderPie('geoCountryPie', 'geoCountryLegend', aggregate(hosts, (host) => host.country || host.location?.country || 'Unknown'));
-        renderPie('geoHostPie', 'geoHostLegend', aggregate(hosts, (host) => host.label));
       });
-      ['geoActivityChart', 'geoCountryPie', 'geoHostPie'].forEach((id) => {
+      ['geoActivityChart'].forEach((id) => {
         if ($(id)) geoChartObserver.observe($(id));
       });
     }
@@ -1435,6 +1817,301 @@
 
     $('termSessionsBtn').onclick = showTerminalSessions;
 
+    const RUNTIME_DEFAULTS = {
+      node: { label: 'Node.js', command: 'node index.js', installCommand: "if [ -f package.json ]; then npm install; else echo '[vyssh] No package.json, skipping dependency install'; fi", icon: 'fa-brands fa-node-js', detail: 'JavaScript runtime' },
+      python: { label: 'Python', command: 'python3 main.py', installCommand: "if [ -f requirements.txt ]; then python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt; else echo '[vyssh] No requirements.txt, skipping dependency install'; fi", icon: 'fa-brands fa-python', detail: 'Python 3' },
+      php: { label: 'PHP', command: 'php -S 0.0.0.0:8000', installCommand: "if [ -f composer.json ]; then composer install; else echo '[vyssh] No composer.json, skipping dependency install'; fi", icon: 'fa-brands fa-php', detail: 'PHP CLI server' },
+      go: { label: 'Go', command: 'go run .', installCommand: "if [ -f go.mod ]; then go mod download; else echo '[vyssh] No go.mod, skipping dependency install'; fi", icon: 'fa-brands fa-golang', detail: 'Go toolchain' },
+      docker: { label: 'Docker', command: 'docker compose up', installCommand: "if [ -f compose.yaml ] || [ -f compose.yml ] || [ -f docker-compose.yaml ] || [ -f docker-compose.yml ]; then docker compose pull; else echo '[vyssh] No Compose file, skipping image pull'; fi", icon: 'fa-brands fa-docker', detail: 'Docker Engine & Compose' }
+    };
+    let runtimeActionBusy = false;
+    let runtimeStatusBusy = false;
+    let lastRuntimeLogs = '';
+    let latestRuntimeState = { running: false };
+
+    function runtimeSetupStoreKey() {
+      return `vyssh_runtime_setup${activeHostId ? '_' + activeHostId : ''}`;
+    }
+
+    function runtimeLogStoreKey(hostId = activeHostId) {
+      return `vyssh_runtime_logs${hostId ? '_' + hostId : ''}`;
+    }
+
+    function readStoredRuntimeLogs(hostId) {
+      try {
+        const logs = JSON.parse(localStorage.getItem(runtimeLogStoreKey(hostId)) || '[]');
+        return Array.isArray(logs) ? logs.filter((line) => typeof line === 'string').slice(-600) : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function persistRuntimeLogs(hostId, logs) {
+      if (!logs.length) return;
+      try {
+        localStorage.setItem(runtimeLogStoreKey(hostId), JSON.stringify(logs.slice(-600).map((line) => line.slice(0, 4000))));
+      } catch (_) {}
+    }
+
+    function runtimeLogTone(line) {
+      const message = String(line || '').replace(/^\[vyssh\]\s*/i, '');
+      if (/\b(?:error|failed|failure|fatal|exception|denied)\b|working directory not found|process exited \((?!0\))/i.test(message)) return 'error';
+      if (/\b(?:warning|warn|skip(?:ping)?|could not|not found)\b/i.test(message)) return 'warning';
+      if (/\b(?:success|ready|running|started|starting|installed|installing|completed)\b|process exited \(0\)/i.test(message)) return 'success';
+      if (/^\s*(?:\$|>)/.test(message)) return 'command';
+      return 'info';
+    }
+
+    function renderRuntimeLogLines(output, text) {
+      const fragment = document.createDocumentFragment();
+      String(text || '').split('\n').forEach((line) => {
+        const row = document.createElement('span');
+        row.className = 'runtime-log-line';
+        row.dataset.tone = runtimeLogTone(line);
+        const prefix = line.match(/^(\[vyssh\])(\s*)(.*)$/i);
+        if (prefix) {
+          const label = document.createElement('span');
+          label.className = 'runtime-log-prefix';
+          label.textContent = prefix[1];
+          row.append(label, document.createTextNode(prefix[2]));
+          const message = document.createElement('span');
+          message.className = 'runtime-log-message';
+          message.textContent = prefix[3];
+          row.append(message);
+        } else {
+          row.textContent = line;
+        }
+        fragment.append(row);
+      });
+      output.replaceChildren(fragment);
+    }
+
+    function readRuntimeSetup() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(runtimeSetupStoreKey()) || '{}');
+        const runtime = Object.hasOwn(RUNTIME_DEFAULTS, saved.runtime) ? saved.runtime : 'node';
+        const command = typeof saved.command === 'string' && saved.command.trim()
+          ? saved.command.trim().slice(0, 1000)
+          : RUNTIME_DEFAULTS[runtime].command;
+        const cwd = typeof saved.cwd === 'string' && saved.cwd.trim() ? saved.cwd.trim().slice(0, 512) : '.';
+        const installCommand = typeof saved.installCommand === 'string'
+          ? saved.installCommand.slice(0, 1000)
+          : RUNTIME_DEFAULTS[runtime].installCommand;
+        return { runtime, command, installCommand, cwd };
+      } catch (_) {
+        return { runtime: 'node', command: RUNTIME_DEFAULTS.node.command, installCommand: RUNTIME_DEFAULTS.node.installCommand, cwd: '.' };
+      }
+    }
+
+    function renderRuntimeState(data, hostId = activeHostId) {
+      const state = data || {};
+      latestRuntimeState = { ...state };
+      const runtime = RUNTIME_DEFAULTS[state.runtime]?.label;
+      const status = $('runtimeStatus');
+      status.dataset.state = state.running ? 'running' : state.error ? 'error' : 'idle';
+      status.textContent = state.running ? `${runtime || 'Runtime'} running` : activeHostId ? 'Stopped' : 'Select host';
+
+      const serverLogs = Array.isArray(state.logs) ? state.logs.slice(-600) : [];
+      if (serverLogs.length) persistRuntimeLogs(hostId, serverLogs);
+      const logs = (serverLogs.length ? serverLogs : readStoredRuntimeLogs(hostId)).join('\n');
+      const placeholder = state.running ? '[vyssh] Waiting for output...' : '[vyssh] Runtime is stopped.';
+      const scrollKey = `${hostId || ''}\n${logs || placeholder}`;
+      if (scrollKey !== lastRuntimeLogs) {
+        const output = $('runtimeLogs');
+        const wasAtBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 48;
+        renderRuntimeLogLines(output, logs || placeholder);
+        lastRuntimeLogs = scrollKey;
+        if (wasAtBottom) output.scrollTop = output.scrollHeight;
+      }
+
+      const startStopButton = $('runtimeStartBtn');
+      startStopButton.dataset.action = state.running ? 'stop' : 'start';
+      startStopButton.innerHTML = state.running
+        ? '<i class="fa-solid fa-stop"></i><span>Stop</span>'
+        : '<i class="fa-solid fa-play"></i><span>Start</span>';
+      startStopButton.classList.toggle('btn-primary', !state.running);
+      startStopButton.classList.toggle('btn-danger', !!state.running);
+      startStopButton.setAttribute('aria-label', state.running ? 'Stop runtime' : 'Start runtime');
+      startStopButton.title = state.running ? 'Stop runtime' : 'Start runtime';
+      startStopButton.disabled = runtimeActionBusy || !activeHostId;
+      $('runtimeRestartBtn').disabled = runtimeActionBusy || !activeHostId || !state.running;
+      $('runtimeClearBtn').disabled = runtimeActionBusy || !activeHostId || (!logs && !serverLogs.length);
+      const inputForm = $('runtimeInputForm');
+      const showInput = !!state.inputRequired && !!state.running;
+      inputForm.hidden = !showInput;
+      const input = $('runtimeInput');
+      const inputType = state.inputType === 'password' ? 'password' : 'text';
+      if (input.type !== inputType) input.type = inputType;
+      input.autocomplete = inputType === 'password' ? 'current-password' : 'off';
+      if (showInput && document.activeElement !== input) input.focus();
+    }
+
+    async function loadRuntimeStatus() {
+      if (runtimeStatusBusy) return;
+      runtimeStatusBusy = true;
+      const requestedHost = activeHostId;
+      try {
+        const data = await requestJson('/api/runtime/status');
+        if (requestedHost !== activeHostId) return;
+        if (!data.ok) throw new Error(data.message || 'Failed to load runtime status');
+        renderRuntimeState(data, requestedHost);
+      } catch (error) {
+        if (requestedHost === activeHostId) {
+          $('runtimeStatus').dataset.state = 'error';
+          $('runtimeStatus').textContent = error.message || 'Runtime status unavailable';
+        }
+      } finally {
+        runtimeStatusBusy = false;
+      }
+    }
+
+    async function runRuntimeAction(action) {
+      const hostId = activeHostId;
+      const setup = action === 'stop' ? {} : readRuntimeSetup();
+      runtimeActionBusy = true;
+      renderRuntimeState(latestRuntimeState);
+      try {
+        const data = await requestJson(`/api/runtime/${action}`, jsonPost(setup));
+        if (!data.ok) throw new Error(data.message || `Failed to ${action} runtime`);
+        if (hostId !== activeHostId) return;
+        lastRuntimeLogs = '';
+        renderRuntimeState(data, hostId);
+        await loadRuntimeStatus();
+      } catch (error) {
+        await notifyError(`Runtime ${action} failed`, error.message);
+      } finally {
+        runtimeActionBusy = false;
+        await loadRuntimeStatus();
+      }
+    }
+
+    async function showRuntimeSetup() {
+      const setup = readRuntimeSetup();
+      const options = Object.entries(RUNTIME_DEFAULTS).map(([key, runtime]) =>
+        `<label class="runtime-type-option${key === setup.runtime ? ' selected' : ''}">
+          <input aria-label="${esc(runtime.label)}" class="runtime-type-radio" name="runtimeSetupType" type="radio" value="${key}"${key === setup.runtime ? ' checked' : ''} />
+          <span class="runtime-type-icon"><i class="${runtime.icon}"></i></span>
+          <span class="runtime-type-copy"><strong>${esc(runtime.label)}</strong><small>${esc(runtime.detail)}</small></span>
+          <span class="runtime-type-check"><i class="fa-solid fa-check"></i></span>
+        </label>`
+      ).join('');
+      const result = await Swal.fire({
+        title: 'Runtime setup',
+        html: `<div class="runtime-setup-form">
+          <div class="runtime-setup-field"><span class="runtime-setup-label">Runtime type</span>
+            <div aria-label="Runtime type" class="runtime-type-grid" id="runtimeSetupTypes" role="radiogroup">${options}</div>
+          </div>
+          <div class="runtime-setup-field"><label for="runtimeSetupCwd">Working directory</label>
+            <input id="runtimeSetupCwd" maxlength="512" placeholder="~/project" value="${esc(setup.cwd)}" />
+          </div>
+          <div class="runtime-setup-field"><label for="runtimeSetupInstallCommand">Install command</label>
+            <input class="runtime-setup-command" id="runtimeSetupInstallCommand" maxlength="1000" placeholder="Leave blank to skip dependency installation" value="${esc(setup.installCommand)}" />
+          </div>
+          <div class="runtime-setup-field"><label for="runtimeSetupCommand">Run command</label>
+            <input class="runtime-setup-command" id="runtimeSetupCommand" maxlength="1000" value="${esc(setup.command)}" />
+          </div>
+        </div>`,
+        background: '#19191e',
+        color: '#f4f4f6',
+        showCancelButton: true,
+        confirmButtonText: 'Save setup',
+        cancelButtonText: 'Cancel',
+        customClass: {
+          popup: 'runtime-setup-popup',
+          title: 'runtime-setup-title',
+          htmlContainer: 'runtime-setup-html',
+          actions: 'runtime-setup-actions',
+          confirmButton: 'runtime-setup-confirm',
+          cancelButton: 'runtime-setup-cancel'
+        },
+        didOpen: () => {
+          let previousRuntime = setup.runtime;
+          $('runtimeSetupTypes').addEventListener('change', (event) => {
+            const selected = event.target.closest('input[name="runtimeSetupType"]');
+            if (!selected) return;
+            const command = $('runtimeSetupCommand');
+            if (command.value.trim() === RUNTIME_DEFAULTS[previousRuntime].command) {
+              command.value = RUNTIME_DEFAULTS[selected.value].command;
+            }
+            const installCommand = $('runtimeSetupInstallCommand');
+            if (installCommand.value.trim() === RUNTIME_DEFAULTS[previousRuntime].installCommand) {
+              installCommand.value = RUNTIME_DEFAULTS[selected.value].installCommand;
+            }
+            previousRuntime = selected.value;
+            $('runtimeSetupTypes').querySelectorAll('.runtime-type-option').forEach((option) => {
+              option.classList.toggle('selected', option.querySelector('input').checked);
+            });
+          });
+        },
+        preConfirm: () => {
+          const runtime = $('runtimeSetupTypes').querySelector('input[name="runtimeSetupType"]:checked')?.value;
+          const command = $('runtimeSetupCommand').value.trim();
+          if (!runtime) {
+            Swal.showValidationMessage('Choose a runtime type.');
+            return false;
+          }
+          if (!command || command.length > 1000 || /[\0\r\n]/.test(command)) {
+            Swal.showValidationMessage('Enter a single-line run command (up to 1,000 characters).');
+            return false;
+          }
+          const cwd = $('runtimeSetupCwd').value.trim() || '.';
+          if (cwd.length > 512 || /[\0\r\n]/.test(cwd)) {
+            Swal.showValidationMessage('Enter a single-line working directory (up to 512 characters).');
+            return false;
+          }
+          const installCommand = $('runtimeSetupInstallCommand').value.trim();
+          if (installCommand.length > 1000 || /[\0\r\n]/.test(installCommand)) {
+            Swal.showValidationMessage('Enter a single-line install command (up to 1,000 characters), or leave it blank to skip.');
+            return false;
+          }
+          return { runtime, command, installCommand, cwd };
+        }
+      });
+      if (!result.isConfirmed || !result.value) return;
+      localStorage.setItem(runtimeSetupStoreKey(), JSON.stringify(result.value));
+    }
+
+    $('runtimeStartBtn').addEventListener('click', () => {
+      runRuntimeAction($('runtimeStartBtn').dataset.action === 'stop' ? 'stop' : 'start');
+    });
+    $('runtimeRestartBtn').addEventListener('click', () => runRuntimeAction('restart'));
+    $('runtimeSetupBtn').addEventListener('click', showRuntimeSetup);
+    $('runtimeClearBtn').addEventListener('click', async () => {
+      const hostId = activeHostId;
+      runtimeActionBusy = true;
+      renderRuntimeState(latestRuntimeState);
+      try {
+        const data = await requestJson('/api/runtime/clear', jsonPost({}));
+        if (!data.ok) throw new Error(data.message || 'Failed to clear runtime logs');
+        try { localStorage.removeItem(runtimeLogStoreKey(hostId)); } catch (_) {}
+        if (hostId !== activeHostId) return;
+        lastRuntimeLogs = '';
+        renderRuntimeState(data, hostId);
+      } catch (error) {
+        await notifyError('Clear failed', error.message);
+      } finally {
+        runtimeActionBusy = false;
+        await loadRuntimeStatus();
+      }
+    });
+    $('runtimeInputForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const input = $('runtimeInput').value;
+      if (!input) return;
+      try {
+        const data = await requestJson('/api/runtime/input', jsonPost({ input }));
+        if (!data.ok) throw new Error(data.message || 'Runtime input rejected');
+        $('runtimeInput').value = '';
+        renderRuntimeState(data);
+      } catch (error) {
+        await notifyError('Runtime input failed', error.message);
+      }
+    });
+    loadRuntimeStatus();
+    setInterval(() => {
+      if ($('panel-status')?.classList.contains('active')) loadRuntimeStatus();
+    }, 1200);
+
     $('termClearBtn').onclick = () => {
       term?.clear();
       if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'clear' }));
@@ -1643,7 +2320,7 @@
     const isAudio = (name) => ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(extOf(name));
     const isMarkdown = (name) => ['md', 'markdown'].includes(extOf(name));
     const isArchive = (name) => /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz)$/i.test(String(name || ''));
-    const downloadUrl = (path) => withHost('/api/files/download?path=' + encodeURIComponent(path));
+    const downloadUrl = (path, hostId = activeHostId) => withHost('/api/files/download?path=' + encodeURIComponent(path), hostId);
 
     function archiveFolderName(name) {
       return String(name || '').replace(/\.(zip|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar)$/i, '') || (name || 'extracted');
@@ -1779,12 +2456,12 @@
       });
     }
 
-    function uploadFileWithProgress(file, onProgress) {
+    function uploadFileWithProgress(file, onProgress, hostId = activeHostId, dirPath = currentPath) {
       return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         const form = new FormData();
         form.append('file', file);
-        xhr.open('POST', withHost('/api/files/upload?path=' + encodeURIComponent(currentPath)));
+        xhr.open('POST', withHost('/api/files/upload?path=' + encodeURIComponent(dirPath), hostId));
         xhr.upload.onprogress = (event) => onProgress(event.loaded, event.total || file.size || 0);
         xhr.onload = () => {
           const contentType = xhr.getResponseHeader('content-type') || '';
@@ -1813,11 +2490,25 @@
     const targetPath = (folder, source) => (folder === '.' ? '' : folder.replace(/\/+$/, '') + '/') + source.split('/').pop();
 
     let selected = null;
+    let filesLoadToken = 0;
 
     function clearSelection() {
       selected = null;
       document.querySelectorAll('.fm-item.selected').forEach((item) => item.classList.remove('selected'));
       $('fmActionBar').classList.add('hidden');
+    }
+
+    function syncFilesForActiveHost() {
+      filesLoadToken += 1;
+      closeFileModal();
+      closeMoveModal();
+      clearSelection();
+      dragSource = null;
+      currentPath = readStoredFilePath(activeHostId) || '.';
+      const pathInput = $('pathInput');
+      if (pathInput) pathInput.value = currentPath;
+      const body = $('filesBody');
+      if (body) body.innerHTML = '<div class="fm-empty">Loading...</div>';
     }
 
     function fileItem({ path, name, isDir, isUp, meta, icon }) {
@@ -1828,14 +2519,18 @@
       </div>`;
     }
 
-    async function loadFiles(path) {
-      currentPath = path || currentPath || '.';
-      $('pathInput').value = currentPath;
+    async function loadFiles(path, options = {}) {
+      const hostId = options.hostId !== undefined ? options.hostId : activeHostId;
+      const requestToken = ++filesLoadToken;
+      currentPath = path || readStoredFilePath(hostId) || '.';
+      if (hostId === activeHostId) $('pathInput').value = currentPath;
       clearSelection();
       try {
-        const data = await requestJson('/api/files?path=' + encodeURIComponent(currentPath));
+        const data = await requestJson('/api/files?path=' + encodeURIComponent(currentPath), undefined, hostId);
+        if (requestToken !== filesLoadToken || hostId !== activeHostId) return;
         if (!data.ok) throw new Error(data.message || 'Failed');
-        currentPath = data.path;
+        currentPath = data.path || currentPath;
+        persistFilePath(currentPath, hostId);
         $('pathInput').value = currentPath;
         const items = [];
         if (currentPath !== '/' && currentPath !== '.') {
@@ -1853,8 +2548,14 @@
         });
         $('filesBody').innerHTML = items.join('') || '<div class="fm-empty">Empty folder</div>';
       } catch (e) {
+        if (requestToken !== filesLoadToken || hostId !== activeHostId) return;
         $('filesBody').innerHTML = `<div class="fm-empty">Error: ${esc(e.message)}</div>`;
       }
+    }
+
+    async function reloadFilesForHost(hostId) {
+      if (hostId !== activeHostId) return;
+      await loadFiles(currentPath, { hostId });
     }
 
     function selectItem(element) {
@@ -1932,36 +2633,39 @@
       if (to !== from) await fileAction('/api/files/rename', { from, to });
     });
 
-    async function fileAction(url, body, errorTitle = 'Failed') {
+    async function fileAction(url, body, errorTitle = 'Failed', hostId = activeHostId) {
       try {
-        const data = await requestJson(url, jsonPost(body));
+        const data = await requestJson(url, jsonPost(body), hostId);
         if (!data.ok) throw new Error(data.message || errorTitle);
-        await loadFiles(currentPath);
+        await reloadFilesForHost(hostId);
         return true;
       } catch (e) {
-        notifyError(errorTitle, e.message);
+        if (hostId === activeHostId) notifyError(errorTitle, e.message);
         return false;
       }
     }
 
     async function mkdir() {
+      const hostId = activeHostId;
+      const dirPath = currentPath;
       const result = await notify({ title: 'New folder', input: 'text', inputPlaceholder: 'Folder name', showCancelButton: true });
       if (!result.isConfirmed || !result.value) return;
-      await fileAction('/api/files/mkdir', { path: joinPath(currentPath, result.value) });
+      await fileAction('/api/files/mkdir', { path: joinPath(dirPath, result.value) }, 'Failed', hostId);
     }
 
     async function deleteItem({ path }) {
+      const hostId = activeHostId;
       const result = await notify({ icon: 'warning', title: 'Delete item?', text: path, showCancelButton: true, confirmButtonText: 'Delete', confirmButtonColor: '#e11d48' });
       if (!result.isConfirmed) return;
       const task = createFmTask('delete', path);
       setFmTaskProgress(task, null, 'Starting...', 'Preparing deletion...', 'is-indeterminate');
       try {
-        const data = await requestJson('/api/files/delete', jsonPost({ path, recursive: true }));
+        const data = await requestJson('/api/files/delete', jsonPost({ path, recursive: true }), hostId);
         if (!data.ok) throw new Error(data.message || 'Failed to delete');
         const job = await watchFmJob(data.jobId, task);
         completeFmTask(task, 'Deleted', job.result?.removed ? `${job.result.removed} items removed` : 'Deleted');
-        await loadFiles(currentPath);
-        notify({ icon: 'success', title: 'Deleted', text: job.result?.path || path, timer: 1500, showConfirmButton: false });
+        await reloadFilesForHost(hostId);
+        if (hostId === activeHostId) notify({ icon: 'success', title: 'Deleted', text: job.result?.path || path, timer: 1500, showConfirmButton: false });
       } catch (error) {
         failFmTask(task, error.message);
         notifyError('Failed to delete', error.message);
@@ -1969,6 +2673,8 @@
     }
 
     async function compressItem({ name }) {
+      const hostId = activeHostId;
+      const dirPath = currentPath;
       const formatResult = await notify({
         title: 'Compress',
         text: name,
@@ -1983,7 +2689,7 @@
       const extension = format === 'zip' ? '.zip' : '.tar.gz';
       const nameResult = await notify({
         title: 'Archive name',
-        text: `Creates ${esc(normalizeArchiveNameForUi(name + extension, extension))} in ${esc(currentPath)}.`,
+        text: `Creates ${esc(normalizeArchiveNameForUi(name + extension, extension))} in ${esc(dirPath)}.`,
         input: 'text',
         inputValue: normalizeArchiveNameForUi(name + extension, extension),
         showCancelButton: true,
@@ -1993,12 +2699,12 @@
       const task = createFmTask('compress', nameResult.value);
       setFmTaskProgress(task, null, 'Working...', 'Compressing...', 'is-indeterminate');
       try {
-        const data = await requestJson('/api/files/compress', jsonPost({ dir: currentPath, name, format, archiveName: nameResult.value }));
+        const data = await requestJson('/api/files/compress', jsonPost({ dir: dirPath, name, format, archiveName: nameResult.value }), hostId);
         if (!data.ok) throw new Error(data.message || 'Failed to compress');
         const job = await watchFmJob(data.jobId, task);
         completeFmTask(task, 'Compressed', job.result?.path || data.path);
-        await loadFiles(currentPath);
-        notify({ icon: 'success', title: 'Compressed', text: job.result?.path || data.path, timer: 1500, showConfirmButton: false });
+        await reloadFilesForHost(hostId);
+        if (hostId === activeHostId) notify({ icon: 'success', title: 'Compressed', text: job.result?.path || data.path, timer: 1500, showConfirmButton: false });
       } catch (error) {
         failFmTask(task, error.message);
         notifyError('Failed to compress', error.message);
@@ -2006,9 +2712,11 @@
     }
 
     async function extractItem({ name }) {
+      const hostId = activeHostId;
+      const dirPath = currentPath;
       const destResult = await notify({
         title: 'Extract archive',
-        text: `Extracts ${esc(name)} into a folder in ${esc(currentPath)}.`,
+        text: `Extracts ${esc(name)} into a folder in ${esc(dirPath)}.`,
         input: 'text',
         inputValue: archiveFolderName(name),
         showCancelButton: true,
@@ -2018,12 +2726,12 @@
       const task = createFmTask('extract', name);
       setFmTaskProgress(task, null, 'Working...', `Extracting into ${destResult.value} folder...`, 'is-indeterminate');
       try {
-        const data = await requestJson('/api/files/extract', jsonPost({ dir: currentPath, name, dest: destResult.value }));
+        const data = await requestJson('/api/files/extract', jsonPost({ dir: dirPath, name, dest: destResult.value }), hostId);
         if (!data.ok) throw new Error(data.message || 'Failed to extract');
         const job = await watchFmJob(data.jobId, task);
         completeFmTask(task, 'Extracted', job.result?.path || data.path);
-        await loadFiles(currentPath);
-        notify({ icon: 'success', title: 'Extracted', text: job.result?.path || data.path, timer: 1500, showConfirmButton: false });
+        await reloadFilesForHost(hostId);
+        if (hostId === activeHostId) notify({ icon: 'success', title: 'Extracted', text: job.result?.path || data.path, timer: 1500, showConfirmButton: false });
       } catch (error) {
         failFmTask(task, error.message);
         notifyError('Failed to extract', error.message);
@@ -2031,12 +2739,13 @@
     }
 
     async function renameItem({ path }) {
+      const hostId = activeHostId;
       const result = await notify({ title: 'Rename', input: 'text', inputValue: path, showCancelButton: true });
       if (!result.isConfirmed || !result.value || result.value === path) return;
-      await fileAction('/api/files/rename', { from: path, to: result.value });
+      await fileAction('/api/files/rename', { from: path, to: result.value }, 'Failed', hostId);
     }
 
-    async function uploadFile(file) {
+    async function uploadFile(file, hostId = activeHostId, dirPath = currentPath) {
       if (!file) return;
       const task = createFmTask('upload', file.name);
       setFmTaskProgress(task, 0, '0%', `${fmtSize(0)} / ${fmtSize(file.size)}`);
@@ -2048,11 +2757,11 @@
           const elapsed = Date.now() - task.startedAt;
           const speed = elapsed > 250 ? Math.round((loaded / 1000) / (elapsed / 1000)) : 0;
           setFmTaskProgress(task, percent, `${percent}%`, `${fmtSize(loaded)} / ${fmtSize(total)}${speed ? `  ·  ${fmtSpeed(speed)}` : ''}`);
-        });
+        }, hostId, dirPath);
         if (!data.ok) throw new Error(data.message || 'Upload failed');
         setFmTaskProgress(task, 100, 'Saving...', 'Writing file to server...');
         completeFmTask(task, 'Uploaded', data.path);
-        await loadFiles(currentPath);
+        await reloadFilesForHost(hostId);
       } catch (error) {
         failFmTask(task, error.message);
         notifyError('Upload failed', error.message);
@@ -2061,9 +2770,11 @@
 
     async function uploadFiles(files) {
       if (!files.length) return;
+      const hostId = activeHostId;
+      const dirPath = currentPath;
       $('uploadInput').disabled = true;
       $('uploadLabel').textContent = files.length > 1 ? `Uploading ${files.length} files...` : 'Uploading...';
-      for (const file of files) await uploadFile(file);
+      for (const file of files) await uploadFile(file, hostId, dirPath);
       $('uploadLabel').textContent = 'Upload';
       $('uploadInput').disabled = false;
     }
@@ -2136,11 +2847,12 @@
     }
 
     async function openFile(path, name) {
+      const hostId = activeHostId;
       currentFilePath = path;
       $('modalFileName').textContent = name;
       $('fileModal').classList.remove('hidden');
       setModalButtons();
-      const source = esc(downloadUrl(path));
+      const source = esc(downloadUrl(path, hostId));
       const media = isImage(name) ? `<img src="${source}" alt="${esc(name)}">`
         : isVideo(name) ? `<video src="${source}" controls autoplay playsinline></video>`
         : isAudio(name) ? `<audio src="${source}" controls autoplay></audio>`
@@ -2151,13 +2863,13 @@
       }
       $('modalBody').innerHTML = '<div class="modal-note">Loading...</div>';
       try {
-        const data = await requestJson('/api/files/read?path=' + encodeURIComponent(path));
+        const data = await requestJson('/api/files/read?path=' + encodeURIComponent(path), undefined, hostId);
         if (!data.ok) throw new Error(data.message || 'Failed to read file');
-        if (currentFilePath !== path) return;
+        if (currentFilePath !== path || hostId !== activeHostId) return;
         currentFileContent = data.content || '';
         showFileView(name, currentFileContent);
       } catch (e) {
-        if (currentFilePath === path) $('modalBody').innerHTML = `<div class="modal-note is-error">Error: ${esc(e.message)}</div>`;
+        if (currentFilePath === path && hostId === activeHostId) $('modalBody').innerHTML = `<div class="modal-note is-error">Error: ${esc(e.message)}</div>`;
       }
     }
 
@@ -2168,15 +2880,16 @@
     $('modalSaveBtn').onclick = async () => {
       const content = $('fileEditor')?.value ?? currentFileContent;
       const path = currentFilePath;
+      const hostId = activeHostId;
       $('modalSaveBtn').disabled = true;
       try {
-        const data = await requestJson('/api/files/save', jsonPost({ path, content }));
+        const data = await requestJson('/api/files/save', jsonPost({ path, content }), hostId);
         if (!data.ok) throw new Error(data.message || 'Failed to save');
-        if (currentFilePath !== path) return;
+        if (currentFilePath !== path || hostId !== activeHostId) return;
         currentFileContent = content;
         showFileView($('modalFileName').textContent, currentFileContent);
       } catch (e) {
-        notifyError('Failed to save', e.message);
+        if (hostId === activeHostId) notifyError('Failed to save', e.message);
       } finally {
         $('modalSaveBtn').disabled = false;
       }
@@ -2184,10 +2897,12 @@
 
     let moveSourcePath = null;
     let moveCurrentPath = '.';
+    let moveLoadToken = 0;
 
     function closeMoveModal() {
       $('moveModal').classList.add('hidden');
       moveSourcePath = null;
+      moveLoadToken += 1;
     }
 
     function moveRow(path, label, icon) {
@@ -2195,11 +2910,14 @@
     }
 
     async function loadMoveDir(path) {
+      const hostId = activeHostId;
+      const requestToken = ++moveLoadToken;
       moveCurrentPath = path || moveCurrentPath || '.';
       $('movePathInput').value = moveCurrentPath;
       $('moveList').innerHTML = '<div class="move-item disabled">Loading...</div>';
       try {
-        const data = await requestJson('/api/files?path=' + encodeURIComponent(moveCurrentPath));
+        const data = await requestJson('/api/files?path=' + encodeURIComponent(moveCurrentPath), undefined, hostId);
+        if (requestToken !== moveLoadToken || hostId !== activeHostId) return;
         if (!data.ok) throw new Error(data.message || 'Failed');
         moveCurrentPath = data.path;
         $('movePathInput').value = moveCurrentPath;
@@ -2210,6 +2928,7 @@
           .forEach((item) => rows.push(moveRow(joinPath(moveCurrentPath, item.name), item.name, 'fa-folder')));
         $('moveList').innerHTML = rows.join('') || '<div class="move-item disabled">No folders</div>';
       } catch (e) {
+        if (requestToken !== moveLoadToken || hostId !== activeHostId) return;
         $('moveList').innerHTML = `<div class="move-item disabled">Error: ${esc(e.message)}</div>`;
       }
     }
@@ -2230,9 +2949,10 @@
     $('movePathInput').onkeydown = (e) => { if (e.key === 'Enter') loadMoveDir($('movePathInput').value); };
     $('moveHereBtn').onclick = async () => {
       if (!moveSourcePath) return;
+      const hostId = activeHostId;
       const to = targetPath(moveCurrentPath, moveSourcePath);
       if (to === moveSourcePath) return notify({ icon: 'info', title: 'Same location' });
-      if (await fileAction('/api/files/rename', { from: moveSourcePath, to }, 'Failed to move')) closeMoveModal();
+      if (await fileAction('/api/files/rename', { from: moveSourcePath, to }, 'Failed to move', hostId)) closeMoveModal();
     };
 
     document.querySelectorAll('[data-close]').forEach((element) => {
@@ -3239,10 +3959,15 @@
 
         const hostsData = await requestJson('/api/hosts').catch(() => null);
         if (hostsData && hostsData.ok) {
+          const previousActiveHostId = activeHostId;
           activeHostId = hostsData.activeHostId || '';
           if (activeHostId) localStorage.setItem('vyssh_active_host', activeHostId);
           else localStorage.removeItem('vyssh_active_host');
           sshHosts = Array.isArray(hostsData.hosts) ? hostsData.hosts : [];
+          if (previousActiveHostId !== activeHostId) {
+            syncFilesForActiveHost();
+            if ($('panel-files').classList.contains('active')) loadFiles(currentPath);
+          }
           renderHostMenu();
         }
         const status = await requestJson('/ssh/status');

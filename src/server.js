@@ -9,6 +9,8 @@ const pkg = require("../package.json");
 const multer = require("multer");
 const { WebSocket, WebSocketServer } = require("ws");
 const TerminalSession = require("./terminalSession");
+const { RuntimeManager, RUNTIMES } = require("./runtimeManager");
+const { parseActiveSshSessions } = require("./sshAccess");
 const HostManager = require("./hostManager");
 const ProjectTunnelManager = require("./projectTunnelManager");
 const { removePortRegistration } = require("./portRegistry");
@@ -181,6 +183,7 @@ app.use(express.static(path.join(__dirname, "../public")));
 
 const hostManager = new HostManager(console);
 const projectTunnelManager = new ProjectTunnelManager(console);
+const runtimeManager = new RuntimeManager();
 
 function sshFor(req) {
   return hostManager.sshFor(req);
@@ -1185,6 +1188,75 @@ app.delete("/api/terminal/sessions/:id", requireAuth, (req, res) => {
   res.json({ ok: true, defaultSessionId: defaultTerminalSessionId });
 });
 
+app.get("/api/runtime/status", requireAuth, (req, res) => {
+  res.json({ ok: true, ...runtimeManager.snapshot(hostIdFor(req)) });
+});
+
+async function startRuntimeRoute(req, res, restart = false) {
+  try {
+    const ssh = sshFor(req);
+    if (ssh.getStatus().status !== "connected") {
+      return res.status(409).json({ ok: false, message: "SSH not connected" });
+    }
+    const body = req.body || {};
+    if (!RUNTIMES[body.runtime]) {
+      return res.status(400).json({ ok: false, message: "Choose a supported runtime type" });
+    }
+    const state = await runtimeManager.start(hostIdFor(req), ssh, body.runtime, body.command, {
+      restart,
+      cwd: body.cwd,
+      installCommand: body.installCommand
+    });
+    res.json({ ok: true, ...state });
+  } catch (error) {
+    res.status(409).json({ ok: false, message: error.message || "Failed to start runtime" });
+  }
+}
+
+app.post("/api/runtime/start", requireAuth, (req, res) => startRuntimeRoute(req, res));
+app.post("/api/runtime/restart", requireAuth, (req, res) => startRuntimeRoute(req, res, true));
+
+app.post("/api/runtime/stop", requireAuth, async (req, res) => {
+  try {
+    const hostId = hostIdFor(req);
+    await runtimeManager.stop(hostId);
+    res.json({ ok: true, ...runtimeManager.snapshot(hostId) });
+  } catch (error) {
+    res.status(409).json({ ok: false, message: error.message || "Failed to stop runtime" });
+  }
+});
+
+app.post("/api/runtime/input", requireAuth, (req, res) => {
+  try {
+    const state = runtimeManager.sendInput(hostIdFor(req), req.body && req.body.input);
+    res.json({ ok: true, ...state });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || "Runtime input rejected" });
+  }
+});
+
+app.post("/api/runtime/clear", requireAuth, (req, res) => {
+  res.json({ ok: true, ...runtimeManager.clearLogs(hostIdFor(req)) });
+});
+
+app.post("/api/runtime/top", requireAuth, async (req, res) => {
+  try {
+    const ssh = sshFor(req);
+    if (ssh.getStatus().status !== "connected") {
+      return res.status(409).json({ ok: false, message: "SSH not connected" });
+    }
+    const result = await ssh.exec(
+      "if command -v top >/dev/null 2>&1; then top -b -n 1 | head -n 14; else ps -eo pid,stat,%cpu,%mem,args --sort=-%cpu | head -n 14; fi",
+      { timeout: 10000 }
+    );
+    const hostId = hostIdFor(req);
+    const output = result.stdout || result.stderr || `top exited with code ${result.code}`;
+    res.json({ ok: true, ...runtimeManager.appendExternal(hostId, `Top snapshot\n${output}`) });
+  } catch (error) {
+    res.status(409).json({ ok: false, message: error.message || "Failed to read process list" });
+  }
+});
+
 app.get("/api/ports", requireAuth, async (req, res) => {
   try {
     const ssh = sshFor(req);
@@ -1712,6 +1784,7 @@ async function getGeodashLocation(ip) {
     location,
     expiresAt: Date.now() + (location ? GEODASH_LOCATION_TTL_MS : 60 * 1000)
   });
+  if (location) location.accuracy = "Approximate public-IP geolocation";
   return location;
 }
 
@@ -1736,6 +1809,7 @@ app.get("/api/geodash", requireAuth, async (req, res) => {
       const result = {
         id: host.id,
         label: host.label || host.SSH_HOST || "SSH host",
+        configuredUser: host.SSH_USERNAME || "",
         status: host.status,
         active: Boolean(host.active),
         connectedAt: host.connectedAt || null,
@@ -1743,6 +1817,7 @@ app.get("/api/geodash", requireAuth, async (req, res) => {
         ip: isPublicIpv4(host.SSH_HOST) ? host.SSH_HOST : "",
         country: "",
         countryCode: "",
+        accesses: [],
         uptime: "",
         history: metrics.history(host.id).signal,
         activity: metrics.history(host.id).signal
@@ -1756,7 +1831,9 @@ app.get("/api/geodash", requireAuth, async (req, res) => {
           "echo '===PUBLIC_IP==='",
           "curl -4 -fsS --max-time 3 https://api.ipify.org 2>/dev/null || true",
           "echo '===UPTIME==='",
-          "uptime -p 2>/dev/null || uptime 2>/dev/null || true"
+          "uptime -p 2>/dev/null || uptime 2>/dev/null || true",
+          "echo '===SSH_SESSIONS==='",
+          "who -u 2>/dev/null | head -n 40 || true"
         ].join("; ");
         const system = await entry.ssh.exec(command, { timeout: 8000 });
         let section = "";
@@ -1769,6 +1846,7 @@ app.get("/api/geodash", requireAuth, async (req, res) => {
         const discoveredIp = (sections.PUBLIC_IP || []).find(Boolean) || "";
         if (isPublicIpv4(discoveredIp)) result.ip = discoveredIp;
         result.uptime = (sections.UPTIME || []).find(Boolean) || "Unavailable";
+        result.accesses = parseActiveSshSessions((sections.SSH_SESSIONS || []).join("\n"));
       } catch (_) {
         result.uptime = "Unavailable";
       }
@@ -1790,14 +1868,23 @@ app.get("/api/geodash", requireAuth, async (req, res) => {
       .filter(isPrivateIpv4)
       .filter((ip, index, ips) => ips.indexOf(ip) === index)
       .slice(0, 8);
-    const locations = await Promise.all([
+    const locationIps = Array.from(new Set([
+      ...hosts.map((host) => host.ip),
+      ...hosts.flatMap((host) => host.accesses.map((access) => access.source))
+    ].filter(isPublicIpv4)));
+    const [originLocation, ...hostAndAccessLocations] = await Promise.all([
       getGeodashLocation(originIp),
-      ...hosts.map((host) => getGeodashLocation(host.ip))
+      ...locationIps.map((ip) => getGeodashLocation(ip))
     ]);
-    hosts.forEach((host, index) => {
-      host.location = locations[index + 1];
+    const locationByIp = new Map(locationIps.map((ip, index) => [ip, hostAndAccessLocations[index]]));
+    hosts.forEach((host) => {
+      host.location = locationByIp.get(host.ip) || null;
       host.country = host.location?.country || "";
       host.countryCode = host.location?.countryCode || "";
+      host.accesses = host.accesses.map((access) => ({
+        ...access,
+        location: locationByIp.get(access.source) || null
+      }));
     });
     res.json({
       ok: true,
@@ -1807,9 +1894,10 @@ app.get("/api/geodash", requireAuth, async (req, res) => {
         ip: originIp,
         publicIp: originIp,
         localIps,
-        location: locations[0],
-        country: locations[0]?.country || "",
-        countryCode: locations[0]?.countryCode || ""
+        location: originLocation,
+        country: originLocation?.country || "",
+        countryCode: originLocation?.countryCode || "",
+        accuracy: originLocation?.accuracy || "Approximate public-IP geolocation"
       },
       hosts
     });
@@ -2228,6 +2316,7 @@ app.post("/api/hosts/:id", requireAuth, async (req, res) => {
 app.delete("/api/hosts/:id", requireAuth, async (req, res) => {
   try {
     const host = hostManager.remove(req.params.id);
+    await runtimeManager.closeHost(host.id);
     closeTerminalSessionsOfHost(host.id);
     res.json({
       ok: true,

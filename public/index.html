@@ -212,6 +212,8 @@
     @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,255,255,.25)}70%{box-shadow:0 0 0 6px rgba(255,255,255,0)}100%{box-shadow:0 0 0 0 rgba(255,255,255,0)}}
 
     .status-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap)}
+    .terminal-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);align-items:stretch;min-width:0}
+    .terminal-panels>.card + .card{margin-top:0}
     .charts-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
     .charts-grid .card{background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.012)),var(--surface);border-radius:10px;padding:16px;box-shadow:0 10px 28px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.025)}
     .charts-grid .card-head{margin-bottom:12px}
@@ -250,6 +252,28 @@
     .term-session-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:12px;border-top:1px solid #303039}
     .term-session-actions .btn{min-height:38px;justify-content:center}
     .terminal-body{height:clamp(320px,56vh,600px);height:clamp(320px,56dvh,600px);padding:12px 14px;background:#050507}
+
+    .runtime-card{display:flex;flex-direction:column;min-width:0}
+    .runtime-card .term-state{color:var(--muted)}
+    .runtime-card .term-state[data-state="running"]{color:#86efac}
+    .runtime-card .term-state[data-state="error"]{color:#fca5a5}
+    .runtime-card .card-head .runtime-toolbar{flex:1;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:7px}
+    .runtime-card .card-head .runtime-toolbar>.btn{width:auto;height:36px;min-width:0;flex:0 0 auto;padding:0 10px;justify-content:center;gap:6px;font-size:11px}
+    .runtime-body{height:clamp(320px,56vh,600px);height:clamp(320px,56dvh,600px);display:flex;flex-direction:column;gap:8px;min-height:0;padding:12px;background:#050507}
+    .runtime-logs{flex:1;min-height:0;margin:0;overflow:auto;overscroll-behavior:contain;color:#d4d4d8;font:12px/1.55 var(--mono,monospace);white-space:pre-wrap;overflow-wrap:anywhere}
+    .runtime-input-form{display:flex;gap:8px;align-items:center;padding-top:8px;border-top:1px solid #303039}
+    .runtime-input-form[hidden]{display:none}
+    .runtime-input-form input{flex:1;min-width:0;height:38px;padding:0 10px;border:1px solid #3a3a44;border-radius:6px;background:#15151a;color:#f4f4f6;font:12px var(--mono,monospace)}
+    .runtime-input-form button{height:38px}
+    .runtime-setup-form{display:grid;gap:14px;text-align:left}
+    .runtime-setup-field{display:grid;gap:7px;min-width:0}
+    .runtime-setup-form label{color:#b4b4be;font-size:11px;font-weight:650}
+    .runtime-setup-form select,.runtime-setup-form input{width:100%;height:42px;padding:0 12px;border:1px solid #383841;border-radius:7px;background:#101014;color:#f4f4f6;font:12px var(--font);transition:border-color .15s,box-shadow .15s}
+    .runtime-setup-form .runtime-setup-command{font-family:var(--mono,monospace)}
+    .runtime-setup-form select:focus,.runtime-setup-form input:focus{outline:none;border-color:#74747e;box-shadow:0 0 0 3px rgba(255,255,255,.07)}
+    @media(max-width:900px){.terminal-panels{grid-template-columns:minmax(0,1fr)}}
+    @media(max-width:720px){.runtime-body{height:clamp(240px,52vh,480px);height:clamp(240px,52dvh,480px);padding:8px}.runtime-card .card-head{flex-direction:column;align-items:stretch;padding:10px 12px}.runtime-card .card-head .runtime-toolbar{width:100%;justify-content:flex-start;gap:6px}}
+    @media(max-width:560px){.runtime-body{height:clamp(200px,60vh,360px);height:clamp(200px,60dvh,360px)}.runtime-card .card-head .runtime-toolbar>.btn{height:38px;padding:0 8px;font-size:10px}}
 
     #terminal{width:100%;height:100%;overflow:auto;overscroll-behavior:contain}
 
@@ -1263,7 +1287,7 @@
     .geodash-stat-copy span{color:var(--muted);font-size:11px}
     .geodash-stat-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:650 18px var(--mono);font-variant-numeric:tabular-nums}
     .geodash-top-grid{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(300px,.75fr);gap:8px;min-height:330px}
-    .geodash-map-card,.geodash-hosts,.geodash-chart-card,.geodash-pie-card{min-width:0;border:1px solid rgba(255,255,255,.09);border-radius:8px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.018)),rgba(17,17,29,.72);backdrop-filter:blur(18px) saturate(1.18);-webkit-backdrop-filter:blur(18px) saturate(1.18);overflow:hidden;box-shadow:0 14px 38px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.055)}
+    .geodash-map-card,.geodash-hosts,.geodash-chart-card{min-width:0;border:1px solid rgba(255,255,255,.09);border-radius:8px;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.018)),rgba(17,17,29,.72);backdrop-filter:blur(18px) saturate(1.18);-webkit-backdrop-filter:blur(18px) saturate(1.18);overflow:hidden;box-shadow:0 14px 38px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.055)}
     .geodash-map-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--border)}
     .geodash-map-title{display:grid;gap:4px;min-width:0}
     .geodash-map-title strong,.geodash-hosts-head strong,.geodash-matrix-head strong{font-size:13px}
@@ -1273,39 +1297,36 @@
     .geo-legend-dot{width:8px;height:8px;border-radius:50%;background:#f4f4f6}
     .geo-legend-dot.remote{background:#c9c9cf}
     .geo-legend-line{width:16px;border-top:2px dashed #d9d9df}
-    .geodash-map{height:470px;min-height:340px;background-color:#171a1d;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:48px 48px}
+    .geodash-map{height:470px;min-height:340px;background-color:#08090c;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:48px 48px}
     .geodash-map-caption{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-top:1px solid var(--border);color:var(--muted);font-size:10.5px}
     .geodash-hosts{min-width:0;padding:0;overflow:hidden}
     .geodash-hosts-head{padding:16px 17px;border-bottom:1px solid var(--border)}
     .geodash-host-list{height:292px;overflow:auto hidden;overscroll-behavior-x:contain}
-    .geodash-host-table{width:max(620px,100%);min-width:620px;border-collapse:collapse;table-layout:fixed;font-size:9px}
+    .geodash-host-table{width:max(840px,100%);min-width:840px;border-collapse:collapse;table-layout:fixed;font-size:9px}
     .geodash-host-table th,.geodash-host-table td{height:48px;padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle;box-sizing:border-box}
     .geodash-host-table th{position:sticky;top:0;z-index:2;background:#151519;color:var(--muted);font-size:9.5px;font-weight:700;text-transform:uppercase}
     .geodash-host-table th:first-child,.geodash-host-table td:first-child{width:150px}
     .geodash-host-table th:nth-child(2),.geodash-host-table td:nth-child(2){width:110px}
-    .geodash-host-table th:nth-child(3),.geodash-host-table td:nth-child(3){width:105px}
-    .geodash-host-table th:nth-child(4),.geodash-host-table td:nth-child(4){width:95px}
-    .geodash-host-table th:last-child,.geodash-host-table td:last-child{width:160px;text-align:right}
+    .geodash-host-table th:nth-child(3),.geodash-host-table td:nth-child(3){width:90px}
+    .geodash-host-table th:nth-child(4),.geodash-host-table td:nth-child(4){width:85px}
+    .geodash-host-table th:nth-child(5),.geodash-host-table td:nth-child(5){width:250px}
+    .geodash-host-table th:last-child,.geodash-host-table td:last-child{width:155px;text-align:right}
     .geodash-host-table tbody tr:hover td{background:rgba(255,255,255,.018)}
     .geodash-host-table tbody tr:last-child td{border-bottom:0}
     .geodash-host-name{display:flex;align-items:center;gap:8px;min-width:0}
+    .geo-route-swatch{width:7px;height:7px;flex:none;border-radius:2px;box-shadow:0 0 7px var(--geo-flow-color)}
     .geodash-host-name strong{max-width:105px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}
     .geodash-host-state{width:7px;height:7px;flex:none;border-radius:50%;background:#fa6685}
     .geodash-host-state.connected{background:#e5e5e5;box-shadow:0 0 0 3px rgba(229,229,229,.12)}
     .geodash-host-table .geo-table-ip,.geodash-host-table .geo-table-address{display:block;max-width:150px;color:#aab5c2;font:9.5px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .geodash-host-table .geo-table-address{max-width:130px;margin-top:3px;color:var(--muted);font-size:9px}
+    .geodash-host-table .geo-table-access{display:block;max-width:230px;color:#cbd5df;font:9px/1.5 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .geodash-host-table .geo-table-uptime{display:block;max-width:140px;color:var(--text);font:600 9.5px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .geodash-empty{padding:20px 16px;color:var(--muted);font-size:12px;line-height:1.55}
-    .geodash-bottom-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-    .geodash-chart-card{height:220px}
+    .geodash-chart-card{height:auto;display:flex;flex-direction:column}
+    .geodash-chart-card header{flex:0 0 auto}
+    .geodash-chart-scroll{min-height:182px;max-height:260px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin}
     .geodash-wide-chart{display:block;width:100%;height:182px}
-    .geodash-pie-card{height:260px}
-    .geodash-pie-layout{display:grid;grid-template-columns:minmax(160px,.9fr) minmax(180px,1.1fr);align-items:center;height:222px;padding:8px 12px}
-    .geodash-pie-layout canvas{width:180px!important;height:180px!important;justify-self:center}
-    .geodash-pie-legend{max-height:190px;overflow:auto;display:grid;gap:4px;font-size:9.5px}
-    .geodash-pie-legend span{display:grid;grid-template-columns:8px minmax(70px,1fr) auto;align-items:center;gap:7px;color:#bac4d8}
-    .geodash-pie-legend i{width:7px;height:7px;border-radius:50%}
-    .geodash-pie-legend b{color:#e8efff;font:600 9.5px var(--mono)}
     .geodash-matrix-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--border)}
     .geodash-matrix-head span{color:var(--muted);font-size:10px}
     .geodash-matrix-scroll{overflow:auto;padding:12px 16px}
@@ -1325,25 +1346,24 @@
     .geodash-matrix-legend .pending{background:#f5be62}
     .geodash-matrix-legend .disconnected{background:#ee6a83}
     .leaflet-container{font-family:var(--font);z-index:0}
-    @keyframes geoSignalDash{to{stroke-dashoffset:-32}}
-    @keyframes geoSignalPulse{0%,100%{opacity:.72}50%{opacity:1}}
-    .geodash-map .geo-signal-line{animation:geoSignalDash .75s linear infinite}
-    .geodash-map .geo-signal-dot{filter:drop-shadow(0 0 5px rgba(244,244,246,.95));animation:geoSignalPulse 1.1s ease-in-out infinite}
+    @keyframes geoSignalDash{to{stroke-dashoffset:-34}}
+    .geodash-map .geo-signal-line{animation:geoSignalDash 1.15s linear infinite;stroke-linecap:round}
+    .geodash-map .geo-route-pulse,.geodash-map .geo-route-halo,.geodash-map .geo-route-orb,.geodash-map .geo-route-spark{pointer-events:none}
+    .geodash-map .geo-route-pulse,.geodash-map .geo-route-orb,.geodash-map .geo-route-spark{mix-blend-mode:screen}
     .geodash-stat i{color:#e5e5e5;font-size:13px;width:28px;text-align:center}
     .geodash-stat span{display:grid;gap:2px}
     .geodash-stat small{color:#8e98ad;font-size:9.5px}
     .geodash-stat strong{font:700 16px var(--mono);color:#eef3ff}
     .geodash-map-card{height:330px}
-    .geodash-map-head,.geodash-hosts header,.geodash-chart-card header,.geodash-pie-card header{height:42px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px;border-bottom:1px solid var(--border);color:var(--text);font-size:11.5px;font-weight:650}
+    .geodash-map-head,.geodash-hosts header,.geodash-chart-card header{height:42px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px;border-bottom:1px solid var(--border);color:var(--text);font-size:11.5px;font-weight:650}
     .geodash-map-head span,.geodash-hosts header span,.geodash-chart-card header span{color:#77829d;font-size:9px}
-    .geodash-map{height:292px!important;min-height:292px;background:#111318}
-    .geodash-map .leaflet-tile-pane{filter:grayscale(1) invert(.04) brightness(.58) contrast(1.12)}
+    .geodash-map{height:292px!important;min-height:292px;background:#08090c}
+    .geodash-map .leaflet-tile-pane{filter:grayscale(1) invert(.9) brightness(.72) contrast(1.15)}
     .geodash-map .leaflet-control-zoom a{background:#17191c;border-color:#30343a;color:#dce3e8}
     .geodash-map .leaflet-control-attribution{background:rgba(10,10,12,.78);color:#9da6ad}
     @media (max-width:900px){
       .geodash-top-grid{grid-template-columns:minmax(0,1fr)}
       .geodash-host-list{height:auto;max-height:300px;overflow:auto hidden}
-      .geodash-bottom-grid{grid-template-columns:minmax(0,1fr)}
       .geodash-host-list{grid-template-columns:repeat(2,minmax(0,1fr));max-height:none}
       .geodash-host-item:nth-child(odd){border-right:1px solid var(--border)}
     }
@@ -1361,9 +1381,65 @@
       .geodash-map-head{align-items:flex-start;flex-direction:column}
       .geodash-map-legend{justify-content:flex-start}
       .geodash-map-card,.geodash-map{height:280px!important}
-      .geodash-pie-layout{grid-template-columns:minmax(130px,.8fr) minmax(130px,1.2fr)}
       .geodash-host-list{grid-template-columns:minmax(0,1fr)}
       .geodash-host-item:nth-child(odd){border-right:0}
+    }
+    .runtime-card .term-state{display:inline-flex;align-items:center;gap:6px;width:max-content;max-width:100%;padding:4px 9px;border:1px solid rgba(255,255,255,.1);border-radius:999px;background:rgba(255,255,255,.045);font-size:10px;font-weight:600;line-height:1.2;white-space:nowrap}
+    .runtime-card .term-state::before{content:'';width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:#a1a1aa}
+    .runtime-card .term-state[data-state="running"]{border-color:rgba(74,222,128,.22);background:rgba(34,197,94,.08);color:#86efac}
+    .runtime-card .term-state[data-state="running"]::before{background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.12)}
+    .runtime-card .term-state[data-state="error"]{border-color:rgba(248,113,113,.24);background:rgba(239,68,68,.08);color:#fca5a5}
+    .runtime-card .term-state[data-state="error"]::before{background:#f87171}
+    .runtime-card .card-head .runtime-toolbar{flex:0 0 auto;width:auto;min-width:0;margin-left:auto;flex-wrap:nowrap;gap:6px}
+    .runtime-card .card-head .runtime-toolbar>.btn{width:auto;min-width:0;height:36px;min-height:36px;flex:0 0 auto;padding:0 10px;gap:7px;white-space:nowrap}
+    .runtime-card .card-head .runtime-toolbar>#runtimeSetupBtn{width:36px;min-width:36px;padding:0}
+    .runtime-logs{padding:10px 12px;border:1px solid rgba(255,255,255,.08);border-radius:7px;background:rgba(0,0,0,.24);color:#d4d4d8;font-size:11.5px;line-height:1.65;scrollbar-color:#45454d transparent}
+    .runtime-log-line{display:block;min-height:1.65em;color:#d4d4d8}
+    .runtime-log-prefix{color:#7dd3fc;font-weight:700}
+    .runtime-log-line[data-tone="info"] .runtime-log-message{color:#cbd5e1}
+    .runtime-log-line[data-tone="success"] .runtime-log-message{color:#86efac}
+    .runtime-log-line[data-tone="warning"] .runtime-log-message{color:#fcd34d}
+    .runtime-log-line[data-tone="error"] .runtime-log-message{color:#fca5a5}
+    .runtime-log-line[data-tone="command"] .runtime-log-message{color:#93c5fd}
+    .runtime-logs:empty::before{content:'[vyssh] Waiting for output...';color:#71717a}
+    .runtime-input-form{padding:9px 10px;border:1px solid rgba(255,255,255,.1);border-radius:7px;background:rgba(255,255,255,.025)}
+    .runtime-input-form input:focus{outline:none;border-color:rgba(255,255,255,.35);box-shadow:0 0 0 3px rgba(255,255,255,.06)}
+    .runtime-setup-popup.swal2-popup{width:min(500px,calc(100vw - 24px))!important;max-width:500px!important;max-height:90dvh!important;display:flex!important;flex-direction:column!important;overflow:hidden!important;padding:22px!important;border:1px solid #34343f!important;border-radius:12px!important;background:#141419!important;box-shadow:0 24px 80px rgba(0,0,0,.58)!important;text-align:left!important}
+    .runtime-setup-popup .runtime-setup-title.swal2-title{flex:0 0 auto;margin:0!important;padding:0 0 14px!important;border-bottom:1px solid #303039!important;color:#f4f4f6!important;font-size:18px!important;font-weight:700!important;text-align:left!important}
+    .runtime-setup-popup .runtime-setup-html.swal2-html-container{flex:1 1 auto;min-height:0;max-height:70dvh!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;margin:16px 0 0!important;text-align:left!important}
+    .runtime-setup-popup .runtime-setup-form,.runtime-setup-popup .runtime-setup-field,.runtime-setup-popup .runtime-setup-form *{text-align:left!important}
+    .runtime-setup-popup .runtime-setup-field label,.runtime-setup-popup .runtime-setup-field select,.runtime-setup-popup .runtime-setup-field input{text-align:left!important}
+    .runtime-setup-popup .runtime-setup-label{display:block;width:100%;color:#b4b4be;font-size:11px;font-weight:650;text-align:left!important}
+    .runtime-setup-popup .runtime-type-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;text-align:left!important}
+    .runtime-setup-popup label.runtime-type-option{position:relative;display:grid;grid-template-columns:32px minmax(0,1fr) 14px;align-items:center;gap:9px;min-width:0;min-height:66px;margin:0;padding:9px 10px;border:1px solid #303039;border-radius:8px;background:#1a1a20;color:#ededf0;text-align:left!important;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
+    .runtime-setup-popup label.runtime-type-option:hover{border-color:#555563;background:#202027}
+    .runtime-setup-popup label.runtime-type-option.selected{border-color:#b8b8b8;background:rgba(255,255,255,.09);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+    .runtime-type-radio{position:absolute;inset:0;width:100%!important;height:100%!important;margin:0!important;padding:0!important;border:0!important;border-radius:inherit!important;opacity:0;cursor:pointer}
+    .runtime-type-option:focus-within{outline:2px solid #b8b8b8;outline-offset:2px}
+    .runtime-type-icon{width:30px;height:30px;display:grid;place-items:center;border:1px solid #383841;border-radius:7px;background:#111115;color:#c4c4cc;font-size:15px}
+    .runtime-type-option.selected .runtime-type-icon{border-color:#777;color:#fff}
+    .runtime-type-copy{display:grid;gap:3px;min-width:0}
+    .runtime-type-copy strong{overflow:hidden;color:#f4f4f6;font-size:11px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
+    .runtime-type-copy small{color:#9999a4;font-size:9px;font-weight:450;line-height:1.35}
+    .runtime-type-check{color:#e5e5e5;font-size:10px;opacity:0}
+    .runtime-type-option.selected .runtime-type-check{opacity:1}
+    .runtime-setup-popup .runtime-setup-actions.swal2-actions{flex:0 0 auto;display:grid!important;width:100%!important;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)!important;margin:18px 0 0!important;gap:8px!important;justify-content:initial!important}
+    .runtime-setup-popup .runtime-setup-actions .swal2-styled{min-width:0!important;min-height:40px!important;margin:0!important;padding:0 14px!important;border-radius:6px!important;font-size:12px!important;font-weight:650!important}
+    .runtime-setup-popup .runtime-setup-actions .runtime-setup-confirm.swal2-confirm{border:0!important;background:linear-gradient(135deg,#e5e5e5,#b8b8b8)!important;color:#111!important;box-shadow:none!important}
+    .runtime-setup-popup .runtime-setup-actions .runtime-setup-cancel.swal2-cancel{border:1px solid #3a3a44!important;background:#222228!important;color:#dedee4!important}
+    @media(max-width:720px){
+      .runtime-card .card-head{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:10px}
+      .runtime-card .term-heading{width:100%;min-width:0;justify-content:space-between}
+      .runtime-card .card-head .runtime-toolbar{display:flex;width:100%;max-width:100%;margin-left:0!important;justify-content:flex-start!important;flex-wrap:wrap;gap:7px}
+      .runtime-card .card-head .runtime-toolbar>.btn{height:42px;min-height:42px;padding:0 12px}
+      .runtime-card .card-head .runtime-toolbar>#runtimeSetupBtn{width:42px;min-width:42px;padding:0}
+    }
+    @media(max-width:420px){
+      .runtime-card .card-head{padding:10px}
+      .runtime-card .card-head .runtime-toolbar{gap:6px}
+      .runtime-card .card-head .runtime-toolbar>.btn{padding:0 9px;font-size:11px}
+      .runtime-card .card-head .runtime-toolbar>#runtimeSetupBtn{width:40px;min-width:40px}
+      .runtime-setup-popup.swal2-popup{padding:18px!important}
     }
   </style>
 </head>
@@ -1411,6 +1487,7 @@
 <main class="main">
 <section class="panel active" id="panel-status">
 <div class="status-layout">
+<div class="terminal-panels">
 <div class="card terminal-card">
 <div class="card-head">
 <div class="term-heading">
@@ -1426,6 +1503,28 @@
 </div>
 <div class="terminal-body">
 <div id="terminal"></div>
+</div>
+</div>
+<div class="card terminal-card runtime-card">
+<div class="card-head">
+<div class="term-heading">
+<div class="card-title"><i class="fa-solid fa-cube"></i> Runtime</div>
+<div class="term-state" data-state="idle" id="runtimeStatus">Stopped</div>
+</div>
+<div class="toolbar runtime-toolbar">
+<button class="btn btn-sm btn-primary" id="runtimeStartBtn" type="button"><i class="fa-solid fa-play"></i><span>Start</span></button>
+<button class="btn btn-sm" id="runtimeRestartBtn" type="button"><i class="fa-solid fa-rotate-right"></i><span>Restart</span></button>
+<button class="btn btn-sm" id="runtimeClearBtn" title="Clear runtime logs" type="button"><i class="fa-solid fa-eraser"></i><span>Clear</span></button>
+<button aria-label="Runtime setup" class="btn btn-sm" id="runtimeSetupBtn" title="Runtime setup" type="button"><i class="fa-solid fa-gear"></i></button>
+</div>
+</div>
+<div class="runtime-body">
+<pre aria-live="polite" class="runtime-logs" id="runtimeLogs">[vyssh] Runtime is stopped.</pre>
+<form class="runtime-input-form" hidden id="runtimeInputForm">
+<input aria-label="Runtime input" autocomplete="off" id="runtimeInput" maxlength="1024" placeholder="Input required" />
+<button class="btn btn-sm btn-primary" type="submit"><i class="fa-solid fa-paper-plane"></i><span>Send</span></button>
+</form>
+</div>
 </div>
 </div>
 <div class="charts-grid">
@@ -1493,14 +1592,10 @@
 </header>
 <div class="geodash-stats"><div class="geodash-stat"><i class="fa-solid fa-link"></i><span><small>Active SSH</small><strong id="geoConnectedCount">0</strong></span></div><div class="geodash-stat"><i class="fa-solid fa-location-dot"></i><span><small>Mapped hosts</small><strong id="geoMappedCount">0</strong></span></div><div class="geodash-stat"><i class="fa-solid fa-server"></i><span><small>SSH profiles</small><strong id="geoHostCount">0</strong></span></div></div>
 <div class="geodash-top-grid">
-<section class="geodash-map-card"><div class="geodash-map-head"><strong>SSH Hosts by Location</strong><span id="geoMapCaption">Waiting for connected hosts</span></div><div aria-label="Map of VySSH and connected SSH hosts" class="geodash-map" id="geoMap"></div></section>
-<section class="geodash-hosts"><header><strong>Host activity</strong><span>Latest 30 attempts</span></header><div class="geodash-host-list" id="geoHostList"><div class="geodash-empty">Waiting for host data.</div></div></section>
+<section class="geodash-map-card"><div class="geodash-map-head"><strong title="Locations are approximate and inferred from public IP addresses">SSH Hosts</strong><span id="geoMapCaption">Waiting for connected hosts</span></div><div aria-label="Approximate IP-based map of SSH hosts and active users" class="geodash-map" id="geoMap"></div></section>
+<section class="geodash-hosts"><header><strong>Host activity</strong><span title="Only active interactive (PTY) SSH sessions are listed; command-only sessions and failed logins are not included.">Active interactive logins · source IP</span></header><div class="geodash-host-list" id="geoHostList"><div class="geodash-empty">Waiting for host data.</div></div></section>
 </div>
-<section class="geodash-chart-card"><header><strong>SSH activity</strong><span>Connection status history</span></header><canvas class="geodash-wide-chart" id="geoActivityChart"></canvas></section>
-<div class="geodash-bottom-grid">
-<section class="geodash-pie-card"><header><strong>Hosts by country</strong></header><div class="geodash-pie-layout"><canvas id="geoCountryPie"></canvas><div class="geodash-pie-legend" id="geoCountryLegend"></div></div></section>
-<section class="geodash-pie-card"><header><strong>Hosts by profile</strong></header><div class="geodash-pie-layout"><canvas id="geoHostPie"></canvas><div class="geodash-pie-legend" id="geoHostLegend"></div></div></section>
-</div>
+<section class="geodash-chart-card"><header><strong>SSH activity</strong><span>Multi-host connection history</span></header><div class="geodash-chart-scroll" id="geoActivityScroll"><canvas class="geodash-wide-chart" id="geoActivityChart"></canvas></div></section>
 </div>
 </section>
 <section class="panel" id="panel-desktop">
