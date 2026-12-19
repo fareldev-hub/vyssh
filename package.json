@@ -4,7 +4,15 @@
   "description": "VySSH - Express server to keep the SSH connection online",
   "author": "fareldev-hub",
   "license": "Apache-2.0",
-  "main": "src/server.js",
+  "main": "src/index.js",
+  "exports": {
+    ".": {
+      "require": "./src/index.js",
+      "import": "./src/index.mjs",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "bin": {
     "vyssh": "src/cli.js"
   },

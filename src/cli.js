@@ -1838,28 +1838,11 @@ async function execute(id, args) {
   }
 }
 
-async function main() {
-  const argv = process.argv.slice(2);
-  if (!argv.length) {
-    const ok = await actionStart();
-    process.exit(ok ? 0 : 1);
-  }
+let handlersRegistered = false;
 
-  const cmd = resolveCommand(argv[0]);
-  if (!cmd) {
-    process.stdout.write(
-      "\n  " + C.red(`Unknown command: ${truncate(argv[0], 30)}`) + "\n  " + dim("Run vyssh help to see the available commands.") + "\n\n"
-    );
-    process.exit(1);
-  }
-
-  const ok = await execute(cmd.id, argv.slice(1));
-  process.exit(ok ? 0 : 1);
-}
-
-process.on("exit", () => {
+function onExit() {
   leaveScreen();
-});
+}
 
 const onTerminate = () => {
   if (monitorStop) {
@@ -1872,20 +1855,57 @@ const onTerminate = () => {
   process.exit(0);
 };
 
-process.on("SIGINT", onTerminate);
-process.on("SIGTERM", onTerminate);
-process.on("SIGHUP", onTerminate);
-
-process.on("uncaughtException", (err) => {
+function onUncaught(err) {
   leaveScreen();
   printCard("An error occurred", C.red, [{ label: "Cause", value: err.message, painter: C.red }]);
   process.exit(1);
-});
+}
 
-module.exports = { renderServerMonitor, renderWaitingScreen };
+function registerCliHandlers() {
+  if (handlersRegistered) return;
+  handlersRegistered = true;
+  process.on("exit", onExit);
+  process.on("SIGINT", onTerminate);
+  process.on("SIGTERM", onTerminate);
+  process.on("SIGHUP", onTerminate);
+  process.on("uncaughtException", onUncaught);
+}
+
+async function runCli(argv = [], options = {}) {
+  if (options.handleSignals) registerCliHandlers();
+  const args = Array.isArray(argv) ? argv.map((arg) => String(arg)) : [];
+  let code = 0;
+  if (!args.length) {
+    const ok = await actionStart();
+    code = ok ? 0 : 1;
+  } else {
+    const cmd = resolveCommand(args[0]);
+    if (!cmd) {
+      process.stdout.write(
+        "\n  " + C.red(`Unknown command: ${truncate(args[0], 30)}`) + "\n  " + dim("Run vyssh help to see the available commands.") + "\n\n"
+      );
+      code = 1;
+    } else {
+      const ok = await execute(cmd.id, args.slice(1));
+      code = ok ? 0 : 1;
+    }
+  }
+  if (options.exitProcess) process.exit(code);
+  return code;
+}
+
+module.exports = {
+  renderServerMonitor,
+  renderWaitingScreen,
+  runCli,
+  main: runCli,
+  resolveCommand,
+  execute
+};
 
 if (require.main === module) {
-  main().catch((err) => {
+  registerCliHandlers();
+  runCli(process.argv.slice(2), { exitProcess: true }).catch((err) => {
     leaveScreen();
     process.stderr.write(String(err && err.stack ? err.stack : err) + "\n");
     process.exit(1);

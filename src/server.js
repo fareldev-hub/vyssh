@@ -63,6 +63,7 @@ function normalizeRemotePath(input) {
 
 const config = readConfig();
 const appPort = validatePort(config.PORT) || 3000;
+let activePort = appPort;
 
 const sshConfig = buildSshConfig(config);
 
@@ -1512,8 +1513,8 @@ app.post("/api/ngrok/project/connect", requireAuth, async (_req, res) => {
   try {
     const token = readConfig().NGROK_AUTHTOKEN || "";
     if (!token) return res.status(400).json({ ok: false, message: "Enter the Ngrok Authtoken in Settings first" });
-    const status = await projectTunnelManager.connect(appPort, token);
-    res.json({ ok: true, ...status, message: `Dashboard port ${appPort} connected to Ngrok` });
+    const status = await projectTunnelManager.connect(activePort, token);
+    res.json({ ok: true, ...status, message: `Dashboard port ${activePort} connected to Ngrok` });
   } catch (err) {
     res.status(502).json({ ok: false, message: err && err.message ? err.message : "Failed to connect Ngrok" });
   }
@@ -2547,39 +2548,146 @@ app.use((err, req, res, next) => {
   res.status(500).json({ ok: false, message: "Internal server error" });
 });
 
-server.listen(appPort, () => {
-  console.log(`[HTTP] Server running at http://localhost:${appPort}`);
-  rebindPendingTerminalSessions();
+let listening = false;
+let listenPromise = null;
+let stopPromise = null;
 
-  hostManager.startAll().catch((err) => {
-    console.error("[SSH] Initial start failed:", err.message);
-  });
-  if (!hostManager.getActiveId()) {
-    console.log("[SSH] No host configured yet — add one in the dashboard settings.");
-  } else {
-    console.log(`[SSH] Connecting ${hostManager.list().length} host(s)...`);
-  }
-});
-
-async function shutdown(signal) {
-  console.log(`[APP] Received ${signal}, shutting down...`);
-  server.close();
-  try { metrics.flush(); } catch (_) {}
-  try { await projectTunnelManager.disconnect(); } catch (_) {}
-  await hostManager.stopAll();
-  process.exit(0);
+function serverInfo() {
+  const address = server.address();
+  const port = address && typeof address === "object" ? address.port : activePort;
+  return {
+    app,
+    server,
+    port,
+    url: `http://localhost:${port}`,
+    close: (options) => stopServer(options)
+  };
 }
 
-process.on("SIGINT", () => {
-  shutdown("SIGINT").catch((err) => {
-    console.error("Shutdown error:", err);
-    process.exit(1);
-  });
-});
+function startServer(options = {}) {
+  if (listening) return Promise.resolve(serverInfo());
+  if (listenPromise) return listenPromise;
 
-process.on("SIGTERM", () => {
-  shutdown("SIGTERM").catch((err) => {
-    console.error("Shutdown error:", err);
+  let port = activePort;
+  if (options.port !== undefined) {
+    if (Number(options.port) === 0) {
+      port = 0;
+    } else {
+      const requestedPort = validatePort(options.port);
+      if (!requestedPort) throw new Error("Invalid port (1-65535)");
+      port = requestedPort;
+    }
+  }
+  const host = typeof options.host === "string" && options.host.trim() ? options.host.trim() : undefined;
+  activePort = port;
+
+  listenPromise = new Promise((resolve, reject) => {
+    const onError = (error) => {
+      server.off("listening", onListening);
+      listenPromise = null;
+      reject(error);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      listening = true;
+      listenPromise = null;
+      const address = server.address();
+      if (address && typeof address === "object") activePort = address.port;
+      console.log(`[HTTP] Server running at http://localhost:${activePort}`);
+      rebindPendingTerminalSessions();
+      if (options.autoConnect !== false) {
+        hostManager.startAll().catch((err) => {
+          console.error("[SSH] Initial start failed:", err.message);
+        });
+        if (!hostManager.getActiveId()) {
+          console.log("[SSH] No host configured yet ? add one in the dashboard settings.");
+        } else {
+          console.log(`[SSH] Connecting ${hostManager.list().length} host(s)...`);
+        }
+      }
+      resolve(serverInfo());
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    if (host) server.listen(port, host);
+    else server.listen(port);
+  });
+  return listenPromise;
+}
+
+async function stopServer(options = {}) {
+  if (stopPromise) return stopPromise;
+  stopPromise = (async () => {
+    if (options.signal) console.log(`[APP] Received ${options.signal}, shutting down...`);
+    for (const client of wss.clients) {
+      try { client.terminate(); } catch (_) {}
+    }
+    for (const client of vncWss.clients) {
+      try { client.terminate(); } catch (_) {}
+    }
+    if (server.listening) {
+      await new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          try {
+            if (typeof server.closeAllConnections === "function") server.closeAllConnections();
+          } catch (_) {}
+          done();
+        }, 1500);
+        if (timer.unref) timer.unref();
+        server.close(done);
+        try {
+          if (typeof server.closeIdleConnections === "function") server.closeIdleConnections();
+        } catch (_) {}
+      });
+    }
+    try { metrics.flush(); } catch (_) {}
+    try { await projectTunnelManager.disconnect(); } catch (_) {}
+    await hostManager.stopAll();
+    listening = false;
+    listenPromise = null;
+    if (options.exitProcess) process.exit(0);
+  })();
+  try {
+    return await stopPromise;
+  } finally {
+    stopPromise = null;
+  }
+}
+
+if (require.main === module) {
+  const handleSignal = (signal) => {
+    stopServer({ signal, exitProcess: true }).catch((err) => {
+      console.error("Shutdown error:", err);
+      process.exit(1);
+    });
+  };
+  process.on("SIGINT", () => handleSignal("SIGINT"));
+  process.on("SIGTERM", () => handleSignal("SIGTERM"));
+  startServer().catch((err) => {
+    console.error("[HTTP] Failed to start server:", err && err.message ? err.message : err);
     process.exit(1);
   });
-});
+}
+
+module.exports = {
+  app,
+  server,
+  startServer,
+  stopServer,
+  serverInfo,
+  hostManager,
+  runtimeManager,
+  projectTunnelManager,
+  closeTerminalSessionsOfHost,
+  rebindPendingTerminalSessions,
+  config,
+  sshConfig,
+  paths
+};
