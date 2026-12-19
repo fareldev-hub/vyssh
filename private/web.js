@@ -371,7 +371,7 @@
           <span class="host-row-copy"><strong>${esc(hostTitle(host))}</strong></span>
           ${isActive ? '<i aria-hidden="true" class="fa-solid fa-check host-row-check"></i>' : ''}
           <span class="host-row-actions">
-            <button class="host-row-btn" data-act="toggle" title="${status === 'connected' ? 'Disconnect' : 'Connect'}"${busy}><i class="fa-solid ${status === 'connected' ? 'plug-circle-xmark' : 'plug'}"></i></button>
+            <button class="host-row-btn" data-act="toggle" title="${status === 'connected' ? 'Disconnect' : 'Connect'}"${busy}><i class="fa-solid ${status === 'connected' ? 'fa-plug-circle-xmark' : 'fa-plug'}"></i></button>
             <button class="host-row-btn" data-act="edit" title="Edit host"${busy}><i class="fa-solid fa-pen"></i></button>
             <button class="host-row-btn host-row-danger" data-act="delete" title="Delete host"${busy}><i class="fa-solid fa-trash"></i></button>
           </span>
