@@ -1,0 +1,2231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#06070a" />
+<title>VySSH — Documentation</title>
+<meta name="description" content="VySSH documentation: setup, CLI reference, live monitoring guide, and Node.js module API for the self-hosted SSH operations dashboard." />
+<link rel="icon" type="image/svg+xml" href="public/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
+<noscript><style>.reveal { opacity: 1; transform: none; } .bg-video { display: none; }</style></noscript>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #06070a;
+    --panel: rgba(14, 15, 20, .72);
+    --panel-2: rgba(19, 21, 28, .78);
+    --panel-3: rgba(28, 31, 41, .84);
+    --line: rgba(255, 255, 255, .09);
+    --line-strong: rgba(255, 255, 255, .18);
+    --text: #f4f4f7;
+    --muted: #a6a9b8;
+    --faint: #7b7f93;
+    --silver: #e9e9f0;
+    --blue: #7db7ff;
+    --green: #46d39a;
+    --yellow: #f2cf5b;
+    --pink: #ff5c93;
+    --radius-lg: 20px;
+    --radius: 15px;
+    --radius-sm: 11px;
+    --sidebar-w: 282px;
+    --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --shadow: 0 24px 70px rgba(0, 0, 0, .38);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font);
+    color: var(--text);
+    background: var(--bg);
+    min-height: 100vh;
+    overflow-x: hidden;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  * { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .22) transparent; }
+  *::-webkit-scrollbar { width: 10px; height: 10px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, .18);
+    border-radius: 99px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .3); background-clip: content-box; }
+
+  a { color: inherit; }
+  img { max-width: 100%; display: block; }
+  code { font-family: var(--mono); }
+  button { font-family: inherit; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+
+  .bg-video {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: -3;
+    opacity: .5;
+    pointer-events: none;
+    filter: saturate(.85) contrast(1.02);
+  }
+
+  .bg-shade {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    background:
+      radial-gradient(1100px 640px at 78% 8%, rgba(125, 183, 255, .12), transparent 62%),
+      radial-gradient(900px 520px at 12% 88%, rgba(255, 255, 255, .055), transparent 60%),
+      linear-gradient(180deg, rgba(5, 6, 9, .74) 0%, rgba(5, 6, 9, .84) 42%, rgba(5, 6, 9, .93) 100%);
+  }
+
+  .bg-grain {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: .35;
+    background-image: radial-gradient(rgba(255, 255, 255, .06) 1px, transparent 1px);
+    background-size: 26px 26px;
+    mask-image: linear-gradient(180deg, rgba(0,0,0,.8), transparent 70%);
+    -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,.8), transparent 70%);
+  }
+
+  .skip-link {
+    position: fixed;
+    top: -60px;
+    left: 16px;
+    z-index: 200;
+    padding: 10px 16px;
+    border-radius: 10px;
+    background: var(--silver);
+    color: #0a0b0f;
+    font-weight: 700;
+    text-decoration: none;
+    transition: top .2s;
+  }
+  .skip-link:focus { top: 12px; }
+
+  .scroll-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 3px;
+    width: 100%;
+    z-index: 120;
+    transform-origin: 0 50%;
+    transform: scaleX(0);
+    background: linear-gradient(90deg, var(--silver), var(--blue));
+    box-shadow: 0 0 18px rgba(125, 183, 255, .55);
+  }
+
+  .layout { display: flex; align-items: flex-start; }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 90;
+    flex: 0 0 var(--sidebar-w);
+    width: var(--sidebar-w);
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 22px 16px 18px;
+    background: rgba(9, 10, 14, .78);
+    border-right: 1px solid var(--line);
+    backdrop-filter: blur(22px) saturate(1.25);
+    -webkit-backdrop-filter: blur(22px) saturate(1.25);
+    overflow-y: auto;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 8px 14px;
+    border-bottom: 1px solid var(--line);
+    text-decoration: none;
+  }
+
+  .brand-mark {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 13px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, .17), rgba(255, 255, 255, .05));
+    border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14);
+    overflow: hidden;
+  }
+  .brand-mark img { width: 28px; height: 28px; object-fit: contain; }
+
+  .brand-text strong {
+    display: block;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -.03em;
+    line-height: 1.15;
+  }
+  .brand-text span {
+    display: block;
+    font-size: 10.5px;
+    color: var(--faint);
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    margin-top: 3px;
+  }
+
+  .side-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--faint);
+    padding: 0 10px;
+    margin-top: 4px;
+  }
+
+  .side-nav { display: flex; flex-direction: column; gap: 4px; }
+
+  .side-nav a {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 500;
+    border: 1px solid transparent;
+    transition: background .18s, color .18s, border-color .18s, transform .18s;
+  }
+  .side-nav a i {
+    width: 18px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--faint);
+    transition: color .18s;
+  }
+  .side-nav a:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, .055);
+  }
+  .side-nav a:hover i { color: var(--silver); }
+  .side-nav a.active {
+    color: #fff;
+    background: linear-gradient(135deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .05));
+    border-color: var(--line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+  }
+  .side-nav a.active i { color: var(--blue); }
+
+  .side-foot {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+
+  .side-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  .mini-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .045);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background .18s, border-color .18s;
+  }
+  .mini-btn:hover { background: rgba(255, 255, 255, .09); border-color: var(--line-strong); }
+
+  .side-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--faint);
+    padding: 0 4px;
+  }
+  .pulse-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 0 4px rgba(70, 211, 154, .14);
+    animation: pulse 2.4s ease-in-out infinite;
+  }
+
+  .mobile-topbar {
+    display: none;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    background: rgba(9, 10, 14, .86);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+  .mobile-topbar .brand { border: 0; padding: 0; gap: 10px; }
+  .mobile-topbar .brand-mark { width: 36px; height: 36px; flex-basis: 36px; border-radius: 10px; }
+  .mobile-topbar .brand-mark img { width: 22px; height: 22px; }
+  .mobile-topbar .brand-text strong { font-size: 16px; }
+
+  .menu-btn {
+    width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .menu-btn:hover { background: var(--panel-3); }
+
+  .sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 85;
+    background: rgba(3, 4, 6, .62);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  .sidebar-backdrop.show { display: block; }
+
+  .main {
+    flex: 1;
+    min-width: 0;
+    padding: 0 42px 60px;
+  }
+  .container {
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+  .hero {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr);
+    gap: 42px;
+    align-items: center;
+    min-height: calc(100vh - 40px);
+    min-height: calc(100dvh - 40px);
+    padding: 64px 0 56px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    border-radius: 99px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .05);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .badge i { color: var(--blue); font-size: 11px; }
+
+  .hero h1 {
+    margin-top: 20px;
+    font-size: clamp(2.55rem, 5.4vw, 4.7rem);
+    font-weight: 900;
+    line-height: 1.02;
+    letter-spacing: -.05em;
+    background: linear-gradient(120deg, #ffffff 10%, #d5d6e0 52%, #9fb9d8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .hero h1 span { display: block; }
+
+  .hero .lead {
+    margin-top: 20px;
+    max-width: 590px;
+    color: var(--muted);
+    font-size: clamp(15px, 1.35vw, 17.5px);
+    line-height: 1.72;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 11px;
+    margin-top: 28px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 46px;
+    padding: 0 19px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .055);
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 650;
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform .18s, background .18s, border-color .18s, box-shadow .18s;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .btn:hover { transform: translateY(-2px); background: rgba(255, 255, 255, .1); border-color: var(--line-strong); }
+  .btn-primary {
+    background: linear-gradient(135deg, #f4f4f7, #c9cbd4);
+    border-color: transparent;
+    color: #0a0b0f;
+    box-shadow: 0 12px 34px rgba(233, 233, 240, .16);
+  }
+  .btn-primary:hover { background: linear-gradient(135deg, #ffffff, #d7d9e2); }
+  .btn i { font-size: 13px; }
+
+  .hero-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 26px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 11px;
+    border-radius: 99px;
+    border: 1px solid var(--line);
+    background: rgba(11, 12, 17, .52);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+  .chip i { font-size: 11px; color: var(--silver); }
+
+  .glass {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(18px) saturate(1.2);
+    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  }
+
+  .hero > * { min-width: 0; }
+
+  .monitor-card {
+    overflow: hidden;
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+  .monitor-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(140deg, rgba(255, 255, 255, .09), transparent 38%);
+  }
+  .monitor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 15px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(255, 255, 255, .025);
+  }
+  .win-dots { display: flex; gap: 6px; align-items: center; }
+  .win-dots span { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, .2); }
+  .win-dots span:first-child { background: rgba(255, 92, 147, .72); }
+  .win-dots span:nth-child(2) { background: rgba(242, 207, 91, .72); }
+  .win-dots span:nth-child(3) { background: rgba(70, 211, 154, .72); }
+  .monitor-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 99px;
+    background: rgba(70, 211, 154, .11);
+    border: 1px solid rgba(70, 211, 154, .24);
+    color: var(--green);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+  }
+  .live-pill i { font-size: 7px; animation: blink 1.8s infinite; }
+
+  .monitor-body { padding: 15px; display: flex; flex-direction: column; gap: 10px; }
+
+  .host-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 11px;
+    border-radius: 11px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .032);
+  }
+  .host-ico {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .06);
+    border: 1px solid var(--line);
+    color: var(--silver);
+    font-size: 13px;
+  }
+  .host-meta { min-width: 0; flex: 1; }
+  .host-meta strong { display: block; font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .host-meta span { display: block; font-family: var(--mono); font-size: 10px; color: var(--faint); margin-top: 1px; }
+  .state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-weight: 650;
+    color: var(--green);
+    white-space: nowrap;
+  }
+  .state i { font-size: 6px; }
+  .state.offline { color: var(--pink); }
+  .state.idle { color: var(--yellow); }
+
+  .monitor-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .mini-metric {
+    padding: 9px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .028);
+  }
+  .mini-metric label { display: flex; justify-content: space-between; font-size: 9.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
+  .mini-metric label b { color: var(--muted); font-family: var(--mono); font-weight: 600; letter-spacing: 0; }
+  .meter {
+    height: 5px;
+    margin-top: 7px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, .08);
+    overflow: hidden;
+  }
+  .meter span {
+    display: block;
+    height: 100%;
+    width: 50%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #cfd0da, var(--blue));
+    transition: width .9s cubic-bezier(.22, 1, .36, 1);
+  }
+  .monitor-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 11px 15px;
+    border-top: 1px solid var(--line);
+    background: rgba(255, 255, 255, .02);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--faint);
+  }
+  .monitor-foot span i { margin-right: 5px; color: var(--green); }
+
+  .marquee-zone {
+    position: relative;
+    margin: 0 0 34px;
+    padding: 4px 0;
+    overflow: hidden;
+  }
+
+  .marquee-row {
+    overflow: hidden;
+    width: 100%;
+    padding: 5px 0;
+    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  }
+  .marquee-track {
+    display: flex;
+    width: max-content;
+    will-change: transform;
+  }
+  .marquee-left { animation: marqueeLeft 42s linear infinite; }
+  .marquee-right { animation: marqueeRight 48s linear infinite; }
+  .marquee-row:hover .marquee-track { animation-play-state: paused; }
+
+  .marquee-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-right: 10px;
+  }
+  .tool-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 13px;
+    border-radius: 99px;
+    border: 1px solid var(--line);
+    background: rgba(12, 13, 18, .62);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .045);
+  }
+  .tool-pill i {
+    font-size: 14px;
+    color: var(--c, var(--silver));
+    opacity: .95;
+  }
+
+  @keyframes marqueeLeft {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(-50%, 0, 0); }
+  }
+  @keyframes marqueeRight {
+    from { transform: translate3d(-50%, 0, 0); }
+    to { transform: translate3d(0, 0, 0); }
+  }
+
+  .section { scroll-margin-top: 26px; padding: 24px 0 78px; }
+  .section-head { max-width: 760px; margin-bottom: 30px; }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--blue);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+  }
+  .eyebrow i { font-size: 11px; }
+  .section-head h2 {
+    margin-top: 12px;
+    font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+    line-height: 1.12;
+    letter-spacing: -.035em;
+    font-weight: 800;
+  }
+  .section-head p {
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.72;
+  }
+
+  .grid { display: grid; gap: 15px; }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  .feature-card {
+    padding: 20px;
+    height: 100%;
+    transition: transform .22s, border-color .22s, background .22s;
+  }
+  .feature-card:hover {
+    transform: translateY(-4px);
+    border-color: var(--line-strong);
+    background: var(--panel-2);
+  }
+  .feature-icon {
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: linear-gradient(135deg, rgba(255, 255, 255, .11), rgba(255, 255, 255, .03));
+    color: var(--silver);
+    font-size: 15px;
+    margin-bottom: 14px;
+  }
+  .feature-card h3 { font-size: 15.5px; font-weight: 700; letter-spacing: -.01em; }
+  .feature-card p { margin-top: 7px; color: var(--muted); font-size: 13px; line-height: 1.65; }
+  .feature-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 13px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--blue);
+    letter-spacing: .02em;
+  }
+
+  .steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; }
+  .step {
+    display: flex;
+    gap: 16px;
+    padding: 18px;
+    align-items: flex-start;
+    min-width: 0;
+  }
+  .step-num {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #f1f1f5, #c8cad4);
+    color: #0a0b0f;
+    font-weight: 800;
+    font-size: 13px;
+  }
+  .step-body { flex: 1; min-width: 0; }
+  .step-body h3 { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .step-body h3 i { color: var(--blue); font-size: 12px; }
+  .step-body p { margin-top: 5px; color: var(--muted); font-size: 13px; }
+  .step-body .code-card { margin-top: 12px; }
+
+  .code-card {
+    border-radius: 13px;
+    border: 1px solid var(--line);
+    background: rgba(6, 7, 10, .78);
+    overflow: hidden;
+    min-width: 0;
+  }
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(255, 255, 255, .03);
+  }
+  .code-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+    letter-spacing: .02em;
+  }
+  .code-label i { color: var(--faint); font-size: 11px; }
+  .copy-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .04);
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .18s, color .18s, border-color .18s;
+  }
+  .copy-btn:hover { background: rgba(255, 255, 255, .09); color: var(--text); border-color: var(--line-strong); }
+  .copy-btn.copied { color: var(--green); border-color: rgba(70, 211, 154, .32); background: rgba(70, 211, 154, .09); }
+  .copy-btn i { font-size: 10.5px; }
+
+  .code-card pre {
+    margin: 0;
+    padding: 15px 16px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.7;
+    tab-size: 2;
+  }
+  .code-card pre code {
+    font-family: inherit;
+    background: transparent !important;
+    padding: 0 !important;
+    white-space: pre;
+  }
+  .hljs { background: transparent !important; }
+
+  .tabs { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+  .tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 13px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .035);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .18s, color .18s, border-color .18s;
+  }
+  .tab-btn:hover { color: var(--text); background: rgba(255, 255, 255, .075); }
+  .tab-btn.active {
+    color: #0a0b0f;
+    background: linear-gradient(135deg, #f1f1f5, #c9cbd4);
+    border-color: transparent;
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; animation: fadeUp .25s ease; }
+
+  .table-wrap {
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    overflow-x: auto;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  table { width: 100%; border-collapse: collapse; min-width: 620px; font-size: 13px; }
+  th {
+    text-align: left;
+    padding: 12px 15px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    color: var(--faint);
+    background: rgba(255, 255, 255, .03);
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  td {
+    padding: 12px 15px;
+    border-bottom: 1px solid rgba(255, 255, 255, .055);
+    color: var(--muted);
+    vertical-align: top;
+  }
+  tr:last-child td { border-bottom: 0; }
+  td:first-child { color: var(--text); white-space: nowrap; }
+  td code, p code, li code {
+    font-family: var(--mono);
+    font-size: .88em;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, .075);
+    border: 1px solid rgba(255, 255, 255, .06);
+    color: #dfe3ee;
+  }
+  td code { white-space: nowrap; background: rgba(125, 183, 255, .08); border-color: rgba(125, 183, 255, .14); color: #cfe2ff; }
+
+  .callout {
+    display: flex;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: 13px;
+    border: 1px solid rgba(125, 183, 255, .2);
+    background: rgba(125, 183, 255, .07);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .callout i { color: var(--blue); margin-top: 3px; }
+  .callout strong { color: var(--text); }
+
+  .dash-mock { overflow: hidden; margin-bottom: 18px; }
+  .dash-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 15px 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .dash-head-left { display: flex; align-items: center; gap: 10px; }
+  .dash-head-left i { color: var(--blue); }
+  .dash-head-left strong { font-size: 13.5px; font-weight: 700; }
+  .dash-head-left span { font-size: 11px; color: var(--faint); }
+  .dash-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .stat-card {
+    padding: 13px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .03);
+  }
+  .stat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--faint); font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; }
+  .stat-top i { color: var(--blue); font-size: 12px; }
+  .stat-value { margin-top: 7px; font-family: var(--mono); font-size: 22px; font-weight: 700; letter-spacing: -.03em; color: var(--text); }
+  .stat-value small { font-size: 11px; color: var(--faint); font-weight: 500; margin-left: 2px; }
+  .stat-sub { margin-top: 3px; font-size: 10.5px; color: var(--faint); }
+
+  .dash-split { display: grid; grid-template-columns: 1.35fr .65fr; gap: 12px; }
+  .panel-box {
+    padding: 14px;
+    border-radius: 13px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .025);
+    min-width: 0;
+  }
+  .panel-box-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .panel-box-head strong { font-size: 12px; font-weight: 650; display: inline-flex; align-items: center; gap: 7px; }
+  .panel-box-head strong i { color: var(--blue); font-size: 11px; }
+  .panel-box-head span { font-size: 10px; color: var(--faint); font-family: var(--mono); }
+
+  .bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    height: 126px;
+    padding: 4px 2px 0;
+  }
+  .bars span {
+    flex: 1;
+    min-width: 4px;
+    height: var(--h, 40%);
+    border-radius: 5px 5px 2px 2px;
+    background: linear-gradient(180deg, rgba(233, 233, 240, .9), rgba(125, 183, 255, .42));
+    opacity: .88;
+    transition: height .9s cubic-bezier(.22, 1, .36, 1);
+  }
+  .bars span:nth-child(3n) { background: linear-gradient(180deg, rgba(125, 183, 255, .92), rgba(125, 183, 255, .24)); }
+
+  .runtime-list { display: flex; flex-direction: column; gap: 8px; }
+  .runtime-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .03);
+  }
+  .runtime-row i.rt { width: 18px; text-align: center; font-size: 13px; color: var(--muted); }
+  .runtime-row div { flex: 1; min-width: 0; }
+  .runtime-row strong { display: block; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .runtime-row div span { display: block; font-size: 9.5px; color: var(--faint); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .runtime-row > span { display: inline-flex; font-size: 9.5px; white-space: nowrap; }
+
+  .monitor-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .note-card { padding: 18px; display: flex; gap: 13px; align-items: flex-start; }
+  .note-card .feature-icon { margin: 0; flex: 0 0 38px; width: 38px; height: 38px; font-size: 14px; }
+  .note-card h3 { font-size: 14px; font-weight: 700; }
+  .note-card p { margin-top: 4px; color: var(--muted); font-size: 12.5px; line-height: 1.62; }
+
+  .info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .info-card { padding: 19px; }
+  .info-card h3 { display: flex; align-items: center; gap: 9px; font-size: 14.5px; font-weight: 700; margin-bottom: 9px; }
+  .info-card h3 i { color: var(--blue); font-size: 13px; }
+  .info-card p { color: var(--muted); font-size: 13px; line-height: 1.68; }
+  .info-card ul { margin: 10px 0 0 18px; color: var(--muted); font-size: 12.5px; line-height: 1.8; }
+  .info-card .code-card { margin-top: 12px; }
+  .security-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 13px; }
+  .security-card { padding: 18px; }
+  .security-card > i { font-size: 17px; color: var(--blue); margin-bottom: 12px; display: block; }
+  .security-card h3 { font-size: 13.5px; font-weight: 700; }
+  .security-card p { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.62; }
+
+  .diagram-wrap { margin-top: 18px; padding: 14px; }
+  .diagram-wrap a { display: block; border-radius: 11px; overflow: hidden; border: 1px solid var(--line); }
+  .diagram-wrap img { width: 100%; height: auto; transition: transform .35s ease; }
+  .diagram-wrap a:hover img { transform: scale(1.015); }
+  .diagram-cap { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 11px; color: var(--faint); font-size: 11.5px; }
+  .diagram-cap a { color: var(--blue); text-decoration: none; border: 0; }
+  .diagram-cap a:hover { text-decoration: underline; }
+
+  .faq-list { display: flex; flex-direction: column; gap: 10px; }
+  details.faq {
+    border-radius: 13px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    overflow: hidden;
+  }
+  details.faq summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 15px 17px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--text);
+  }
+  details.faq summary::-webkit-details-marker { display: none; }
+  details.faq summary::after {
+    content: "+";
+    font-family: var(--font);
+    font-weight: 500;
+    font-size: 18px;
+    line-height: 1;
+    color: var(--faint);
+    transition: transform .2s, color .2s;
+  }
+  details.faq[open] summary::after { content: "–"; color: var(--blue); }
+  details.faq .faq-body {
+    padding: 0 17px 15px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  details.faq .faq-body .code-card { margin-top: 10px; }
+
+  .footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 22px 0 6px;
+    border-top: 1px solid var(--line);
+    color: var(--faint);
+    font-size: 12px;
+  }
+  .footer-links { display: flex; flex-wrap: wrap; gap: 16px; }
+  .footer a { color: var(--muted); text-decoration: none; }
+  .footer a:hover { color: var(--text); }
+
+  .to-top {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 80;
+    width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    border: 1px solid var(--line-strong);
+    background: rgba(15, 16, 22, .84);
+    color: var(--text);
+    font-size: 14px;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity .2s, transform .2s, background .2s;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .to-top.visible { opacity: 1; pointer-events: auto; transform: translateY(0); }
+  .to-top:hover { background: var(--panel-3); }
+
+  .reveal { opacity: 0; transform: translateY(16px); transition: opacity .55s ease, transform .55s ease; }
+  .reveal.in { opacity: 1; transform: translateY(0); }
+
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 4px rgba(70, 211, 154, .14); }
+    50% { box-shadow: 0 0 0 8px rgba(70, 211, 154, .03); }
+  }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+  @media (max-width: 1180px) {
+    .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-top: 46px; }
+    .hero .lead { max-width: 680px; }
+    .monitor-card { max-width: 620px; }
+    .grid-4, .security-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dash-split { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  @media (max-width: 980px) {
+    .mobile-topbar { display: flex; }
+    .sidebar {
+      position: fixed;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      height: 100vh;
+      height: 100dvh;
+      transform: translateX(-105%);
+      transition: transform .28s cubic-bezier(.22, 1, .36, 1);
+      width: min(302px, 86vw);
+      flex-basis: auto;
+      box-shadow: 24px 0 70px rgba(0, 0, 0, .5);
+    }
+    .sidebar.open { transform: translateX(0); }
+    .main { padding: 0 22px 48px; }
+    .hero { padding-top: 34px; padding-bottom: 42px; }
+    .section { padding-bottom: 58px; scroll-margin-top: 76px; }
+    .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .monitor-notes { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  @media (max-width: 680px) {
+    .main { padding: 0 15px 42px; }
+    .hero { gap: 28px; padding-top: 26px; }
+    .hero h1 { font-size: clamp(2.2rem, 11.5vw, 3.1rem); }
+    .hero-actions .btn { flex: 1 1 auto; }
+    .grid-3, .grid-2, .info-grid, .grid-4, .security-grid { grid-template-columns: minmax(0, 1fr); }
+    .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .step { flex-direction: column; gap: 11px; }
+    .step-body { width: 100%; }
+    .step-num { width: 28px; height: 28px; flex-basis: 28px; font-size: 12px; }
+    .feature-card { padding: 17px; }
+    .section { padding-bottom: 48px; }
+    .section-head { margin-bottom: 22px; }
+    .bars { height: 100px; gap: 4px; }
+    .to-top { right: 14px; bottom: 14px; }
+    .footer { justify-content: center; text-align: center; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+    .reveal { opacity: 1; transform: none; }
+    .bg-video { display: none; }
+    .bg-shade { background: linear-gradient(180deg, rgba(5, 6, 9, .92), rgba(5, 6, 9, .97)); }
+    .marquee-track { animation: none !important; transform: none !important; }
+  }
+
+  .sub-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 26px 0 12px;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+  }
+  .sub-title i { color: var(--blue); font-size: 13px; }
+  .info-card a { color: var(--blue); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<video class="bg-video" autoplay muted loop playsinline preload="metadata" poster="public/wp/image.jpg" aria-hidden="true">
+  <source src="public/wp/live_wp.mp4" type="video/mp4" />
+</video>
+<div class="bg-shade" aria-hidden="true"></div>
+<div class="bg-grain" aria-hidden="true"></div>
+<div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+<header class="mobile-topbar">
+  <a class="brand" href="#overview" aria-label="VySSH documentation home">
+    <span class="brand-mark"><img src="public/favicon.svg" alt="" /></span>
+    <span class="brand-text"><strong>VySSH</strong><span>Documentation</span></span>
+  </a>
+  <button class="menu-btn" id="menuBtn" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false">
+    <i class="fa-solid fa-bars"></i>
+  </button>
+</header>
+
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+<div class="layout">
+  <aside class="sidebar" id="sidebar" aria-label="Documentation navigation">
+    <a class="brand" href="#overview">
+      <span class="brand-mark"><img src="public/favicon.svg" alt="" /></span>
+      <span class="brand-text">
+        <strong>VySSH</strong>
+        <span>Docs &amp; Monitoring</span>
+      </span>
+    </a>
+
+    <div class="side-label">Documentation</div>
+    <nav class="side-nav" id="sideNav">
+      <a href="#overview" class="active"><i class="fa-solid fa-house"></i><span>Overview</span></a>
+      <a href="#features"><i class="fa-solid fa-layer-group"></i><span>Features</span></a>
+      <a href="#setup"><i class="fa-solid fa-rocket"></i><span>Setup &amp; Install</span></a>
+      <a href="#monitoring"><i class="fa-solid fa-chart-line"></i><span>Monitoring</span></a>
+      <a href="#cli"><i class="fa-solid fa-terminal"></i><span>CLI Reference</span></a>
+      <a href="#module"><i class="fa-solid fa-code"></i><span>Node.js Module</span></a>
+      <a href="#configuration"><i class="fa-solid fa-gear"></i><span>Configuration</span></a>
+      <a href="#security"><i class="fa-solid fa-shield-halved"></i><span>Security</span></a>
+      <a href="#maintenance"><i class="fa-solid fa-arrows-rotate"></i><span>Update &amp; Uninstall</span></a>
+      <a href="#faq"><i class="fa-solid fa-circle-question"></i><span>FAQ</span></a>
+    </nav>
+
+    <div class="side-foot">
+      <div class="side-links">
+        <a class="mini-btn" href="https://github.com/fareldev-hub/vyssh" target="_blank" rel="noopener"><i class="fa-brands fa-github"></i> GitHub</a>
+        <a class="mini-btn" href="https://www.npmjs.com/package/vyssh" target="_blank" rel="noopener"><i class="fa-brands fa-npm"></i> npm</a>
+      </div>
+      <div class="side-status">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <span>v1.0.9 · Static docs on GitHub Pages</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="container">
+
+      <section class="hero" id="overview">
+        <div class="hero-copy">
+          <h1><span>VySSH</span><span>Docs, Setup &amp; Monitoring</span></h1>
+          <p class="lead">
+            Keep SSH connections online from one clean dashboard. Manage multiple hosts, run browser terminals,
+            browse remote files, monitor runtime processes, expose ports, open remote desktops, and visualize
+            network activity with GeoDash — or embed VySSH directly in your own Node.js project.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#setup"><i class="fa-solid fa-rocket"></i> Get Started</a>
+            <a class="btn" href="#module"><i class="fa-solid fa-code"></i> Module API</a>
+            <a class="btn" href="https://github.com/fareldev-hub/vyssh" target="_blank" rel="noopener"><i class="fa-brands fa-github"></i> View on GitHub</a>
+          </div>
+          <div class="hero-chips" aria-label="Key highlights">
+            <span class="chip"><i class="fa-brands fa-node-js"></i> Node.js 22+</span>
+            <span class="chip"><i class="fa-solid fa-server"></i> Multi-host SSH</span>
+            <span class="chip"><i class="fa-solid fa-terminal"></i> Browser terminal</span>
+            <span class="chip"><i class="fa-solid fa-folder-open"></i> Per-host file manager</span>
+            <span class="chip"><i class="fa-solid fa-globe"></i> GeoDash map</span>
+            <span class="chip"><i class="fa-solid fa-lock"></i> Apache-2.0</span>
+          </div>
+        </div>
+
+        <aside class="monitor-card glass" aria-label="VySSH monitor interface preview">
+          <div class="monitor-head">
+            <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="monitor-title"><i class="fa-solid fa-satellite-dish"></i> vyssh monitor</div>
+            <div class="live-pill"><i class="fa-solid fa-circle"></i> Live</div>
+          </div>
+          <div class="monitor-body">
+            <div class="host-row">
+              <span class="host-ico"><i class="fa-solid fa-server"></i></span>
+              <div class="host-meta"><strong>Production</strong><span>203.0.113.10 · 22</span></div>
+              <span class="state"><i class="fa-solid fa-circle"></i> Connected</span>
+            </div>
+            <div class="host-row">
+              <span class="host-ico"><i class="fa-solid fa-server"></i></span>
+              <div class="host-meta"><strong>Staging</strong><span>staging.example.com · 22</span></div>
+              <span class="state"><i class="fa-solid fa-circle"></i> Connected</span>
+            </div>
+            <div class="host-row">
+              <span class="host-ico"><i class="fa-solid fa-server"></i></span>
+              <div class="host-meta"><strong>Local Lab</strong><span>10.0.0.12 · 2222</span></div>
+              <span class="state idle"><i class="fa-solid fa-circle"></i> Idle</span>
+            </div>
+            <div class="monitor-metrics">
+              <div class="mini-metric">
+                <label>CPU <b id="heroCpuVal">38%</b></label>
+                <div class="meter"><span id="heroCpuBar" style="width:38%"></span></div>
+              </div>
+              <div class="mini-metric">
+                <label>RAM <b id="heroRamVal">61%</b></label>
+                <div class="meter"><span id="heroRamBar" style="width:61%"></span></div>
+              </div>
+              <div class="mini-metric">
+                <label>NET <b id="heroNetVal">1.8M</b></label>
+                <div class="meter"><span id="heroNetBar" style="width:44%"></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="monitor-foot">
+            <span><i class="fa-solid fa-circle" style="color:var(--green)"></i> SSH keep-alive active</span>
+            <span id="heroClock">--:--:--</span>
+          </div>
+        </aside>
+      </section>
+
+      <div class="marquee-zone reveal" aria-label="Supported tools and integrations">
+        <div class="marquee-row">
+          <div class="marquee-track marquee-left">
+            <div class="marquee-group">
+              <span class="tool-pill"><i class="fa-brands fa-node-js" style="--c:#8cc84b"></i> Node.js</span>
+              <span class="tool-pill"><i class="fa-brands fa-npm" style="--c:#e06c75"></i> npm</span>
+              <span class="tool-pill"><i class="fa-brands fa-python" style="--c:#f2cf5b"></i> Python</span>
+              <span class="tool-pill"><i class="fa-brands fa-docker" style="--c:#6aa9ff"></i> Docker</span>
+              <span class="tool-pill"><i class="fa-brands fa-github" style="--c:#f4f4f7"></i> GitHub</span>
+              <span class="tool-pill"><i class="fa-brands fa-git-alt" style="--c:#f28b66"></i> Git</span>
+              <span class="tool-pill"><i class="fa-brands fa-linux" style="--c:#f2cf5b"></i> Linux</span>
+              <span class="tool-pill"><i class="fa-solid fa-bolt" style="--c:#e9e9f0"></i> Express</span>
+              <span class="tool-pill"><i class="fa-solid fa-cube" style="--c:#69d3b0"></i> PM2</span>
+              <span class="tool-pill"><i class="fa-solid fa-server" style="--c:#54c98a"></i> Nginx</span>
+              <span class="tool-pill"><i class="fa-brands fa-js" style="--c:#f2cf5b"></i> JavaScript</span>
+              <span class="tool-pill"><i class="fa-brands fa-font-awesome" style="--c:#6fb4ff"></i> Font Awesome</span>
+              <span class="tool-pill"><i class="fa-solid fa-box-open" style="--c:#ff9a6b"></i> Instabox</span>
+              <span class="tool-pill"><i class="fa-solid fa-cloud" style="--c:#8f9cff"></i> Daytona</span>
+            </div>
+            <div class="marquee-group" aria-hidden="true">
+              <span class="tool-pill"><i class="fa-brands fa-node-js" style="--c:#8cc84b"></i> Node.js</span>
+              <span class="tool-pill"><i class="fa-brands fa-npm" style="--c:#e06c75"></i> npm</span>
+              <span class="tool-pill"><i class="fa-brands fa-python" style="--c:#f2cf5b"></i> Python</span>
+              <span class="tool-pill"><i class="fa-brands fa-docker" style="--c:#6aa9ff"></i> Docker</span>
+              <span class="tool-pill"><i class="fa-brands fa-github" style="--c:#f4f4f7"></i> GitHub</span>
+              <span class="tool-pill"><i class="fa-brands fa-git-alt" style="--c:#f28b66"></i> Git</span>
+              <span class="tool-pill"><i class="fa-brands fa-linux" style="--c:#f2cf5b"></i> Linux</span>
+              <span class="tool-pill"><i class="fa-solid fa-bolt" style="--c:#e9e9f0"></i> Express</span>
+              <span class="tool-pill"><i class="fa-solid fa-cube" style="--c:#69d3b0"></i> PM2</span>
+              <span class="tool-pill"><i class="fa-solid fa-server" style="--c:#54c98a"></i> Nginx</span>
+              <span class="tool-pill"><i class="fa-brands fa-js" style="--c:#f2cf5b"></i> JavaScript</span>
+              <span class="tool-pill"><i class="fa-brands fa-font-awesome" style="--c:#6fb4ff"></i> Font Awesome</span>
+              <span class="tool-pill"><i class="fa-solid fa-box-open" style="--c:#ff9a6b"></i> Instabox</span>
+              <span class="tool-pill"><i class="fa-solid fa-cloud" style="--c:#8f9cff"></i> Daytona</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="marquee-row">
+          <div class="marquee-track marquee-right">
+            <div class="marquee-group">
+              <span class="tool-pill"><i class="fa-solid fa-train-subway" style="--c:#c4a7ff"></i> Railway</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#7db7ff"></i> Database</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#7db7ff"></i> PostgreSQL</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#f0a35e"></i> MySQL</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#6fcf8e"></i> MongoDB</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#ff7a85"></i> Redis</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#9fc3ff"></i> SQLite</span>
+              <span class="tool-pill"><i class="fa-solid fa-globe" style="--c:#8f9bff"></i> Ngrok</span>
+              <span class="tool-pill"><i class="fa-solid fa-terminal" style="--c:#a8b3cf"></i> SSH</span>
+              <span class="tool-pill"><i class="fa-solid fa-desktop" style="--c:#e9e9f0"></i> noVNC</span>
+              <span class="tool-pill"><i class="fa-solid fa-chart-line" style="--c:#ff7ba8"></i> Chart.js</span>
+              <span class="tool-pill"><i class="fa-solid fa-map-location-dot" style="--c:#7fd1a8"></i> Leaflet</span>
+            </div>
+            <div class="marquee-group" aria-hidden="true">
+              <span class="tool-pill"><i class="fa-solid fa-train-subway" style="--c:#c4a7ff"></i> Railway</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#7db7ff"></i> Database</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#7db7ff"></i> PostgreSQL</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#f0a35e"></i> MySQL</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#6fcf8e"></i> MongoDB</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#ff7a85"></i> Redis</span>
+              <span class="tool-pill"><i class="fa-solid fa-database" style="--c:#9fc3ff"></i> SQLite</span>
+              <span class="tool-pill"><i class="fa-solid fa-globe" style="--c:#8f9bff"></i> Ngrok</span>
+              <span class="tool-pill"><i class="fa-solid fa-terminal" style="--c:#a8b3cf"></i> SSH</span>
+              <span class="tool-pill"><i class="fa-solid fa-desktop" style="--c:#e9e9f0"></i> noVNC</span>
+              <span class="tool-pill"><i class="fa-solid fa-chart-line" style="--c:#ff7ba8"></i> Chart.js</span>
+              <span class="tool-pill"><i class="fa-solid fa-map-location-dot" style="--c:#7fd1a8"></i> Leaflet</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section class="section" id="features">
+        <div class="section-head reveal">
+          <span class="eyebrow"><i class="fa-solid fa-layer-group"></i> Platform</span>
+          <h2>Everything you need to operate remote servers</h2>
+          <p>One local hub for connections, files, processes, tunnels, metrics, and network visibility — with every host isolated from the others.</p>
+        </div>
+        <div class="grid grid-3">
+          <article class="feature-card glass reveal">
+            <div class="feature-icon"><i class="fa-solid fa-server"></i></div>
+            <h3>Multi-host SSH</h3>
+            <p>Save profiles, switch the active host, reconnect automatically, and keep each host's status and history independent.</p>
+            <span class="feature-tag"><i class="fa-solid fa-circle-check"></i> Keep-alive connections</span>
+          </article>
+          <article class="feature-card glass reveal">
+            <div class="feature-icon"><i class="fa-solid fa-terminal"></i></div>
+            <h3>Terminal &amp; File Manager</h3>
+            <p>Persistent browser terminal sessions plus remote file browsing, upload, download, rename, move, archive, and extract.</p>
+            <span class="feature-tag"><i class="fa-solid fa-folder-tree"></i> Per-host path memory</span>
+          </article>
+          <article class="feature-card glass reveal">
+            <div class="feature-icon"><i class="fa-solid fa-microchip"></i></div>
+            <h3>Runtime Monitor</h3>
+            <p>Install and run Node.js, Python, PM2, and custom runtime commands on a host with prompted input and prefixed output logs.</p>
+            <span class="feature-tag"><i class="fa-solid fa-play"></i> Start, stop, clear logs</span>
+          </article>
+          <article class="feature-card glass reveal">
+            <div class="feature-icon"><i class="fa-solid fa-globe"></i></div>
+            <h3>GeoDash</h3>
+            <p>A silver-and-black world map with animated SSH links, country distribution, uptime, and per-host connection activity.</p>
+            <span class="feature-tag"><i class="fa-solid fa-location-dot"></i> Global host visibility</span>
+          </article>
+          <article class="feature-card glass reveal">
+            <div class="feature-icon"><i class="fa-solid fa-plug"></i></div>
+            <h3>Ports &amp; Tunnels</h3>
+            <p>Register project ports, expose services through tunnels, and connect the dashboard port to Ngrok when configured.</p>
+            <span class="feature-tag"><i class="fa-solid fa-network-wired"></i> Local &amp; public forwarding</span>
+          </article>
+          <article class="feature-card glass reveal">
+            <div class="feature-icon"><i class="fa-solid fa-desktop"></i></div>
+            <h3>Remote Desktop &amp; Security</h3>
+            <p>Open noVNC remote desktop through an SSH forward, with optional login gate, API key support, and masked credentials.</p>
+            <span class="feature-tag"><i class="fa-solid fa-shield-halved"></i> Local-first storage</span>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" id="setup">
+        <div class="section-head reveal">
+          <span class="eyebrow"><i class="fa-solid fa-rocket"></i> Getting started</span>
+          <h2>Setup &amp; installation</h2>
+          <p>Install VySSH globally for the CLI and dashboard, or add it to a project as a Node.js dependency. Requirements: Node.js 22 or newer, npm, and an SSH server for remote operations.</p>
+        </div>
+
+        <div class="steps">
+          <article class="step glass reveal">
+            <div class="step-num">1</div>
+            <div class="step-body">
+              <h3><i class="fa-solid fa-circle-check"></i> Prepare the environment</h3>
+              <p>Use Node.js 22+ on Linux, macOS, Git Bash, WSL, or Termux. Confirm your runtime version before installing.</p>
+              <div class="code-card">
+                <div class="code-head">
+                  <span class="code-label"><i class="fa-solid fa-terminal"></i> shell</span>
+                  <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+                </div>
+                <pre><code class="language-bash">node --version   # v22 or newer
+npm --version</code></pre>
+              </div>
+            </div>
+          </article>
+
+          <article class="step glass reveal">
+            <div class="step-num">2</div>
+            <div class="step-body">
+              <h3><i class="fa-brands fa-npm"></i> Install with npm</h3>
+              <p>Install globally to get the <code>vyssh</code> CLI command on your PATH.</p>
+              <div class="code-card">
+                <div class="code-head">
+                  <span class="code-label"><i class="fa-solid fa-terminal"></i> shell</span>
+                  <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+                </div>
+                <pre><code class="language-bash">npm install -g vyssh</code></pre>
+              </div>
+            </div>
+          </article>
+
+          <article class="step glass reveal">
+            <div class="step-num">3</div>
+            <div class="step-body">
+              <h3><i class="fa-solid fa-play"></i> Run VySSH</h3>
+              <p>Start the interactive monitor, then open the dashboard in your browser at <code>http://localhost:3000</code>.</p>
+              <div class="code-card">
+                <div class="code-head">
+                  <span class="code-label"><i class="fa-solid fa-terminal"></i> shell</span>
+                  <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+                </div>
+                <pre><code class="language-bash">vyssh
+# or run in the background
+vyssh start -b
+
+# Dashboard
+# http://localhost:3000</code></pre>
+              </div>
+            </div>
+          </article>
+
+          <article class="step glass reveal">
+            <div class="step-num">4</div>
+            <div class="step-body">
+              <h3><i class="fa-solid fa-download"></i> Alternative: GitHub installer</h3>
+              <p>On Linux, macOS, Git Bash, WSL, or Termux you can install with the standalone script instead of npm.</p>
+              <div class="code-card">
+                <div class="code-head">
+                  <span class="code-label"><i class="fa-solid fa-terminal"></i> shell</span>
+                  <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+                </div>
+                <pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/fareldev-hub/vyssh/main/install.sh | bash
+vyssh</code></pre>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="callout reveal" style="margin-top:16px">
+          <i class="fa-solid fa-circle-info"></i>
+          <div><strong>Using VySSH inside another project?</strong> Run <code>npm install vyssh</code> (without <code>-g</code>) and load it with <code>require("vyssh")</code> or <code>import vyssh from "vyssh"</code>. See the <a href="#module" style="color:var(--blue)">Node.js module</a> section for the full API.</div>
+        </div>
+      </section>
+
+      <section class="section" id="monitoring">
+        <div class="section-head reveal">
+          <span class="eyebrow"><i class="fa-solid fa-chart-line"></i> Monitoring</span>
+          <h2>Live visibility for every host</h2>
+          <p>Monitor connection status, runtime processes, system metrics, SSH activity, and global network locations. State is tracked per host, so switching profiles never mixes data between servers.</p>
+        </div>
+
+        <div class="dash-mock glass reveal" aria-label="Dashboard monitoring preview">
+          <div class="dash-head">
+            <div class="dash-head-left">
+              <i class="fa-solid fa-gauge-high"></i>
+              <strong>Operations Monitor</strong>
+              <span>· illustrative UI preview</span>
+            </div>
+            <div class="live-pill"><i class="fa-solid fa-circle"></i> Streaming</div>
+          </div>
+          <div class="dash-body">
+            <div class="stat-grid">
+              <div class="stat-card">
+                <div class="stat-top"><span>Active hosts</span><i class="fa-solid fa-server"></i></div>
+                <div class="stat-value">3<small>/ 4</small></div>
+                <div class="stat-sub">2 connected · 1 idle</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-top"><span>CPU load</span><i class="fa-solid fa-microchip"></i></div>
+                <div class="stat-value"><span id="mockCpu">42</span><small>%</small></div>
+                <div class="stat-sub">avg across active hosts</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-top"><span>Memory</span><i class="fa-solid fa-memory"></i></div>
+                <div class="stat-value"><span id="mockRam">58</span><small>%</small></div>
+                <div class="stat-sub">2.4 GB / 4.0 GB used</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-top"><span>SSH sessions</span><i class="fa-solid fa-terminal"></i></div>
+                <div class="stat-value"><span id="mockSessions">6</span></div>
+                <div class="stat-sub">2 interactive · 4 forwards</div>
+              </div>
+            </div>
+
+            <div class="dash-split">
+              <div class="panel-box">
+                <div class="panel-box-head">
+                  <strong><i class="fa-solid fa-chart-column"></i> SSH Activity</strong>
+                  <span>last 60s · per host</span>
+                </div>
+                <div class="bars" id="activityBars" aria-hidden="true">
+                  <span style="--h:34%"></span><span style="--h:52%"></span><span style="--h:44%"></span>
+                  <span style="--h:68%"></span><span style="--h:58%"></span><span style="--h:76%"></span>
+                  <span style="--h:49%"></span><span style="--h:62%"></span><span style="--h:82%"></span>
+                  <span style="--h:57%"></span><span style="--h:71%"></span><span style="--h:64%"></span>
+                  <span style="--h:88%"></span><span style="--h:73%"></span><span style="--h:66%"></span>
+                  <span style="--h:54%"></span>
+                </div>
+              </div>
+              <div class="panel-box">
+                <div class="panel-box-head">
+                  <strong><i class="fa-solid fa-cubes"></i> Runtime</strong>
+                  <span>host: production</span>
+                </div>
+                <div class="runtime-list">
+                  <div class="runtime-row">
+                    <i class="fa-brands fa-node-js rt"></i>
+                    <div><strong>Node.js app</strong><span>npm run start</span></div>
+                    <span class="state"><i class="fa-solid fa-circle"></i> Running</span>
+                  </div>
+                  <div class="runtime-row">
+                    <i class="fa-brands fa-python rt"></i>
+                    <div><strong>Python worker</strong><span>python worker.py</span></div>
+                    <span class="state"><i class="fa-solid fa-circle"></i> Running</span>
+                  </div>
+                  <div class="runtime-row">
+                    <i class="fa-solid fa-cube rt"></i>
+                    <div><strong>PM2 daemon</strong><span>pm2 start api.js</span></div>
+                    <span class="state idle"><i class="fa-solid fa-circle"></i> Idle</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="monitor-notes">
+          <article class="note-card glass reveal">
+            <div class="feature-icon"><i class="fa-solid fa-heart-pulse"></i></div>
+            <div>
+              <h3>Connection health &amp; metrics</h3>
+              <p>Each host records CPU usage, uptime, connection signal, and status history. Metrics persist locally and drive the dashboard charts and GeoDash panels.</p>
+            </div>
+          </article>
+          <article class="note-card glass reveal">
+            <div class="feature-icon"><i class="fa-solid fa-tower-broadcast"></i></div>
+            <div>
+              <h3>SSH Activity &amp; GeoDash</h3>
+              <p>Inspect active SSH sessions and source addresses. GeoDash plots every host on a world map with animated connection lanes and per-host activity lanes.</p>
+            </div>
+          </article>
+          <article class="note-card glass reveal">
+            <div class="feature-icon"><i class="fa-solid fa-terminal"></i></div>
+            <div>
+              <h3>Interactive CLI monitor</h3>
+              <p>Run <code>vyssh</code> in a terminal for a live full-screen monitor with server health, SSH state, and quick actions. Use <code>vyssh status</code> or <code>vyssh logs</code> for snapshots.</p>
+            </div>
+          </article>
+          <article class="note-card glass reveal">
+            <div class="feature-icon"><i class="fa-solid fa-folder-open"></i></div>
+            <div>
+              <h3>Per-host workspace state</h3>
+              <p>Terminal history, runtime logs, file manager paths, and system metrics are scoped to the active host, so switching hosts reloads the correct session and folder safely.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" id="cli">
+        <div class="section-head reveal">
+          <span class="eyebrow"><i class="fa-solid fa-terminal"></i> CLI Reference</span>
+          <h2>Command line interface</h2>
+          <p>Control the server, inspect logs, and manage the installation from any terminal. Commands can also be executed programmatically through <code>vyssh.runCli()</code>.</p>
+        </div>
+        <div class="table-wrap reveal">
+          <table>
+            <thead>
+              <tr><th>Command</th><th>Alias</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>vyssh</code></td><td><code>monitor</code></td><td>Start the interactive monitor</td></tr>
+              <tr><td><code>vyssh start</code></td><td><code>run</code>, <code>m</code></td><td>Start VySSH in the foreground</td></tr>
+              <tr><td><code>vyssh start -b</code></td><td><code>bg</code>, <code>daemon</code></td><td>Start VySSH in the background</td></tr>
+              <tr><td><code>vyssh stop</code></td><td><code>kill</code></td><td>Stop background VySSH processes</td></tr>
+              <tr><td><code>vyssh restart</code></td><td>—</td><td>Restart the background server</td></tr>
+              <tr><td><code>vyssh status</code></td><td><code>st</code></td><td>Show server status</td></tr>
+              <tr><td><code>vyssh logs [n]</code></td><td><code>log</code></td><td>Show recent log lines</td></tr>
+              <tr><td><code>vyssh uninstall</code></td><td><code>remove</code>, <code>uninst</code></td><td>Remove VySSH runtime and CLI files</td></tr>
+              <tr><td><code>vyssh help</code></td><td><code>-h</code>, <code>?</code></td><td>Show CLI help</td></tr>
+              <tr><td><code>vyssh version</code></td><td><code>-v</code></td><td>Show the installed version</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="section" id="module">
+        <div class="section-head reveal">
+          <span class="eyebrow"><i class="fa-solid fa-code"></i> Node.js Module</span>
+          <h2>Embed VySSH in your project</h2>
+          <p>Install VySSH as a dependency and load it with CommonJS or ES modules. Start the Express + WebSocket server, add hosts manually, or invoke CLI commands — all from code.</p>
+        </div>
+
+        <div class="code-card reveal" style="margin-bottom:18px">
+          <div class="code-head">
+            <span class="code-label"><i class="fa-brands fa-npm"></i> install as dependency</span>
+            <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+          </div>
+          <pre><code class="language-bash">npm install vyssh</code></pre>
+        </div>
+
+        <div class="reveal">
+          <div class="tabs" role="tablist" aria-label="Module examples">
+            <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="cjs"><i class="fa-brands fa-node-js"></i> CommonJS</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="esm"><i class="fa-solid fa-file-code"></i> ES Modules</button>
+          </div>
+
+          <div class="tab-panel active" id="tab-cjs" role="tabpanel">
+            <div class="code-card">
+              <div class="code-head">
+                <span class="code-label"><i class="fa-solid fa-file-code"></i> index.js</span>
+                <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+              </div>
+              <pre><code class="language-javascript">const vyssh = require("vyssh");
+
+async function main() {
+  // Start the dashboard/API server (port 0 picks a free port)
+  const server = await vyssh.start({ port: 3000 });
+
+  // Add an SSH host manually and connect immediately
+  const host = await vyssh.addHost(
+    {
+      label: "Production",
+      SSH_HOST: "203.0.113.10",
+      SSH_PORT: 22,
+      SSH_USERNAME: "root",
+      SSH_PASSWORD: "your-password",
+      SSH_NO_AUTH: false
+    },
+    { connect: true }
+  );
+  console.log("Host ready:", host.id, host.label, host.status);
+
+  // Add a key-based host without connecting yet
+  vyssh.addHost({
+    label: "Staging",
+    SSH_HOST: "staging.example.com",
+    SSH_PORT: 22,
+    SSH_USERNAME: "deploy",
+    SSH_PRIVATE_KEY_PATH: "/home/me/.ssh/id_ed25519"
+  });
+
+  console.log("Listening at", server.url);
+
+  // Stop the HTTP server and all SSH connections when done
+  await server.close();
+}
+
+main().catch(console.error);</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="tab-esm" role="tabpanel">
+            <div class="code-card">
+              <div class="code-head">
+                <span class="code-label"><i class="fa-solid fa-file-code"></i> index.mjs</span>
+                <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+              </div>
+              <pre><code class="language-javascript">import vyssh, { startServer, addHost, runCli, paths } from "vyssh";
+
+const server = await startServer({ port: 3000, autoConnect: false });
+console.log(server.url, paths.dataDir);
+
+await addHost({
+  label: "Local",
+  SSH_HOST: "127.0.0.1",
+  SSH_PORT: 22,
+  SSH_USERNAME: "root",
+  SSH_NO_AUTH: true
+});
+
+// Run a CLI command programmatically (returns an exit code)
+const code = await runCli(["status"]);
+console.log("CLI exit code:", code);
+
+await server.close();</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-2" style="margin-top:18px">
+          <div class="info-card glass reveal">
+            <h3><i class="fa-solid fa-server"></i> Server API</h3>
+            <div class="table-wrap" style="margin-top:4px">
+              <table style="min-width:420px">
+                <thead><tr><th>Method</th><th>Description</th></tr></thead>
+                <tbody>
+                  <tr><td><code>start(options)</code> / <code>startServer(options)</code></td><td>Start the Express + WebSocket server and return <code>{ app, server, port, url, close }</code></td></tr>
+                  <tr><td><code>stop(options)</code> / <code>stopServer(options)</code></td><td>Stop the HTTP server, tunnels, and all SSH connections</td></tr>
+                  <tr><td><code>getApp()</code></td><td>Get the Express app instance</td></tr>
+                  <tr><td><code>getServer()</code></td><td>Get the Node.js HTTP server instance</td></tr>
+                  <tr><td><code>runCli(argv, options)</code></td><td>Run a CLI command such as <code>["help"]</code>, <code>["status"]</code>, or <code>["start", "-b"]</code>. Set <code>options.exitProcess: true</code> to exit when finished</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="info-card glass reveal">
+            <h3><i class="fa-solid fa-sliders"></i> <code>start()</code> options</h3>
+            <div class="table-wrap" style="margin-top:4px">
+              <table style="min-width:420px">
+                <thead><tr><th>Option</th><th>Type</th><th>Description</th></tr></thead>
+                <tbody>
+                  <tr><td><code>port</code></td><td><code>number</code></td><td>Port to listen on. Use <code>0</code> for a random free port. Defaults to config <code>PORT</code> (3000)</td></tr>
+                  <tr><td><code>host</code></td><td><code>string</code></td><td>Optional bind address, for example <code>127.0.0.1</code></td></tr>
+                  <tr><td><code>autoConnect</code></td><td><code>boolean</code></td><td>Connect saved SSH hosts automatically after listening. Defaults to <code>true</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <h3 class="sub-title"><i class="fa-solid fa-server"></i> Manual host API</h3>
+        <div class="table-wrap reveal">
+          <table>
+            <thead><tr><th>Method</th><th>Description</th></tr></thead>
+            <tbody>
+              <tr><td><code>addHost(host, options)</code></td><td>Add a host and return its masked profile. Set <code>{ connect: true }</code> to connect immediately</td></tr>
+              <tr><td><code>updateHost(id, patch, options)</code></td><td>Update a host. Set <code>{ connect: true }</code> to reconnect after updating</td></tr>
+              <tr><td><code>removeHost(id)</code></td><td>Remove a host, stop its runtime processes, and close its terminal sessions</td></tr>
+              <tr><td><code>setActiveHost(id)</code></td><td>Set the active host used by the dashboard and default API calls</td></tr>
+              <tr><td><code>connectHost(id)</code> / <code>disconnectHost(id)</code></td><td>Start or stop the SSH connection for a host</td></tr>
+              <tr><td><code>listHosts()</code></td><td>List hosts with their connection status (credentials are masked)</td></tr>
+              <tr><td><code>getHostStatus(id)</code></td><td>Get connection status for a host, or the active host if <code>id</code> is omitted</td></tr>
+              <tr><td><code>getHostManager()</code></td><td>Access the underlying host manager instance</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="sub-title"><i class="fa-solid fa-id-card"></i> Host object fields</h3>
+        <div class="table-wrap reveal">
+          <table>
+            <thead><tr><th>Field</th><th>Description</th></tr></thead>
+            <tbody>
+              <tr><td><code>label</code></td><td>Display name (optional, defaults to <code>host:port</code>)</td></tr>
+              <tr><td><code>SSH_HOST</code></td><td>Hostname or IP address (required)</td></tr>
+              <tr><td><code>SSH_PORT</code></td><td>SSH port (default <code>22</code>)</td></tr>
+              <tr><td><code>SSH_USERNAME</code></td><td>SSH username</td></tr>
+              <tr><td><code>SSH_PASSWORD</code></td><td>Password authentication</td></tr>
+              <tr><td><code>SSH_PRIVATE_KEY_PATH</code></td><td>Path to a private key file on the local machine</td></tr>
+              <tr><td><code>SSH_PRIVATE_KEY</code></td><td>Private key contents</td></tr>
+              <tr><td><code>SSH_NO_AUTH</code></td><td>Set <code>true</code> to connect without password/key authentication</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="section" id="configuration">
+        <div class="section-head reveal">
+          <span class="eyebrow"><i class="fa-solid fa-gear"></i> Configuration</span>
+          <h2>Configuration, paths &amp; storage</h2>
+          <p>VySSH keeps its database, settings, environment values, logs, and PID file in a local data directory. Set <code>VYSSH_DATA_DIR</code> before launching to relocate everything.</p>
+        </div>
+
+        <div class="info-grid">
+          <article class="info-card glass reveal">
+            <h3><i class="fa-solid fa-database"></i> Data directory</h3>
+            <p>Default location: <code>~/.vyssh-data</code>. Legacy files in the project root are migrated automatically.</p>
+            <ul>
+              <li><code>db.json</code> — settings, security, and host profiles</li>
+              <li><code>config.json</code> — config file used for migration</li>
+              <li><code>.env</code> / <code>.env-types.json</code> — environment manager values</li>
+              <li><code>app.log</code>, <code>app.pid</code>, <code>metrics.json</code></li>
+            </ul>
+          </article>
+
+          <article class="info-card glass reveal">
+            <h3><i class="fa-solid fa-folder-open"></i> Custom data directory</h3>
+            <p>Set the environment variable before starting the CLI or requiring the module.</p>
+            <div class="code-card">
+              <div class="code-head">
+                <span class="code-label"><i class="fa-solid fa-terminal"></i> bash / zsh</span>
+                <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+              </div>
+              <pre><code class="language-bash">VYSSH_DATA_DIR=/srv/vyssh-data vyssh</code></pre>
+            </div>
+            <div class="code-card">
+              <div class="code-head">
+                <span class="code-label"><i class="fa-solid fa-terminal"></i> PowerShell</span>
+                <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+              </div>
+              <pre><code class="language-powershell">$env:VYSSH_DATA_DIR = "D:\vyssh-data"
+vyssh</code></pre>
+            </div>
+          </article>
+
+          <article class="info-card glass reveal">
+            <h3><i class="fa-solid fa-sliders"></i> Reading &amp; writing config</h3>
+            <p>Use the exported helpers to update configuration, or inspect resolved paths at runtime.</p>
+            <div class="code-card">
+              <div class="code-head">
+                <span class="code-label"><i class="fa-solid fa-file-code"></i> config.js</span>
+                <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+              </div>
+              <pre><code class="language-javascript">const vyssh = require("vyssh");
+
+const config = vyssh.readConfig();
+config.PORT = 4000;
+vyssh.writeConfig(config);
+
+console.log(vyssh.paths.dataDir);
+console.log(vyssh.paths.db, vyssh.paths.log);</code></pre>
+            </div>
+          </article>
+
+          <article class="info-card glass reveal">
+            <h3><i class="fa-solid fa-globe"></i> Dashboard routes</h3>
+            <p>The dashboard is served by the local Express server on the configured port.</p>
+            <ul>
+              <li><code>/</code> — main dashboard</li>
+              <li><code>/geodash</code> — global map &amp; connections</li>
+              <li><code>/files</code> — per-host file manager</li>
+              <li><code>/desktop</code> — remote desktop (noVNC)</li>
+              <li><code>/ports</code>, <code>/logs</code>, <code>/settings</code>, <code>/env</code></li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="diagram-wrap glass reveal">
+          <a href="public/diagram.png" target="_blank" rel="noopener" aria-label="Open VySSH architecture diagram in full size">
+            <img src="public/diagram.png" alt="VySSH architecture diagram" loading="lazy" />
+          </a>
+          <div class="diagram-cap">
+            <span><i class="fa-solid fa-diagram-project"></i> VySSH architecture overview — click to open full size</span>
+            <a href="public/diagram.png" target="_blank" rel="noopener">Open image <i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="security">
+        <div class="section-head reveal">
+          <span class="eyebrow"><i class="fa-solid fa-shield-halved"></i> Security</span>
+          <h2>Local-first security controls</h2>
+          <p>VySSH is designed to run on your own machine or private network. Credentials stay local and are masked when profiles are returned through the API.</p>
+        </div>
+        <div class="security-grid">
+          <article class="security-card glass reveal">
+            <i class="fa-solid fa-right-to-bracket"></i>
+            <h3>Login gate</h3>
+            <p>Optionally require a dashboard password before accessing the UI and API.</p>
+          </article>
+          <article class="security-card glass reveal">
+            <i class="fa-solid fa-key"></i>
+            <h3>API key</h3>
+            <p>Set <code>ADMIN_API_KEY</code> to protect API requests with an <code>x-api-key</code> header or <code>api_key</code> query.</p>
+          </article>
+          <article class="security-card glass reveal">
+            <i class="fa-solid fa-user-secret"></i>
+            <h3>Masked credentials</h3>
+            <p>Passwords, private keys, and auth tokens are never returned in host listings or config output.</p>
+          </article>
+          <article class="security-card glass reveal">
+            <i class="fa-solid fa-hard-drive"></i>
+            <h3>Local storage</h3>
+            <p>Data lives in <code>~/.vyssh-data</code> with restricted file permissions where supported.</p>
+          </article>
+        </div>
+        <div class="info-card glass reveal" style="margin-top:15px">
+          <h3><i class="fa-solid fa-passport"></i> Calling protected endpoints with an API key</h3>
+          <p>When <code>ADMIN_API_KEY</code> is configured, include it with API requests:</p>
+          <div class="code-card">
+            <div class="code-head">
+              <span class="code-label"><i class="fa-solid fa-terminal"></i> shell</span>
+              <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+            </div>
+            <pre><code class="language-bash">curl -H "x-api-key: YOUR_ADMIN_API_KEY" http://localhost:3000/api/hosts</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="maintenance">
+        <div class="section-head reveal">
+          <span class="eyebrow"><i class="fa-solid fa-arrows-rotate"></i> Maintenance</span>
+          <h2>Update &amp; uninstall</h2>
+          <p>Keep the package fresh with npm, rerun the installer script, or remove VySSH and its local data when you no longer need it.</p>
+        </div>
+        <div class="grid grid-2">
+          <article class="info-card glass reveal">
+            <h3><i class="fa-solid fa-arrow-up-from-bracket"></i> Update</h3>
+            <p>Update the global npm package, or rerun the GitHub installer script.</p>
+            <div class="code-card">
+              <div class="code-head">
+                <span class="code-label"><i class="fa-solid fa-terminal"></i> shell</span>
+                <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+              </div>
+              <pre><code class="language-bash">npm update -g vyssh
+
+# or rerun the installer
+curl -fsSL https://raw.githubusercontent.com/fareldev-hub/vyssh/main/install.sh | bash</code></pre>
+            </div>
+          </article>
+          <article class="info-card glass reveal">
+            <h3><i class="fa-solid fa-trash-can"></i> Uninstall</h3>
+            <p>Remove the npm package, or use <code>vyssh uninstall</code> for installations created by the script.</p>
+            <div class="code-card">
+              <div class="code-head">
+                <span class="code-label"><i class="fa-solid fa-terminal"></i> shell</span>
+                <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+              </div>
+              <pre><code class="language-bash">npm uninstall -g vyssh
+rm -rf "$HOME/.vyssh-data"
+
+# GitHub installer cleanup
+vyssh uninstall</code></pre>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" id="faq">
+        <div class="section-head reveal">
+          <span class="eyebrow"><i class="fa-solid fa-circle-question"></i> FAQ</span>
+          <h2>Frequently asked questions</h2>
+          <p>Quick answers for common setup, module, and monitoring questions.</p>
+        </div>
+        <div class="faq-list reveal">
+          <details class="faq">
+            <summary>What are the runtime requirements?</summary>
+            <div class="faq-body">Node.js 22 or newer and npm. VySSH works on Linux, macOS, Git Bash, WSL, and Termux. You also need an SSH server for remote operations.</div>
+          </details>
+          <details class="faq">
+            <summary>Can I use VySSH as a Node.js module instead of the CLI?</summary>
+            <div class="faq-body">Yes. Install it locally with <code>npm install vyssh</code>, then use <code>require("vyssh")</code> or <code>import vyssh from "vyssh"</code>. You can call <code>start()</code>, <code>addHost()</code>, <code>runCli()</code>, and other methods from your own code.</div>
+          </details>
+          <details class="faq">
+            <summary>How do I add an SSH host manually from code?</summary>
+            <div class="faq-body">Call <code>addHost()</code> with the host details. Pass <code>{ connect: true }</code> to connect immediately. The returned profile masks sensitive fields.</div>
+            <div class="faq-body">
+              <div class="code-card">
+                <div class="code-head">
+                  <span class="code-label"><i class="fa-solid fa-file-code"></i> add-host.js</span>
+                  <button class="copy-btn" type="button" data-copy><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+                </div>
+                <pre><code class="language-javascript">const host = await vyssh.addHost({
+  label: "Production",
+  SSH_HOST: "203.0.113.10",
+  SSH_PORT: 22,
+  SSH_USERNAME: "root",
+  SSH_PRIVATE_KEY_PATH: "/home/me/.ssh/id_ed25519"
+}, { connect: true });</code></pre>
+              </div>
+            </div>
+          </details>
+          <details class="faq">
+            <summary>Where is my data stored?</summary>
+            <div class="faq-body">By default in <code>~/.vyssh-data</code>. Set <code>VYSSH_DATA_DIR</code> before starting VySSH to choose a different directory. Use <code>vyssh.paths</code> in code to inspect resolved file locations.</div>
+          </details>
+          <details class="faq">
+            <summary>The dashboard port 3000 is already in use — what should I do?</summary>
+            <div class="faq-body">Change the <code>PORT</code> setting in the dashboard/config, or pass a different port to the module API: <code>await vyssh.start({ port: 4000 })</code>. Using <code>port: 0</code> picks a random free port and exposes it as <code>server.port</code>.</div>
+          </details>
+          <details class="faq">
+            <summary>How does multi-host switching work?</summary>
+            <div class="faq-body">Each host keeps its own SSH connection, terminal sessions, runtime processes, metrics history, and file manager path. Switching the active host reloads the workspace for that host and ignores stale responses from the previous one.</div>
+          </details>
+          <details class="faq">
+            <summary>Why does the background video not play?</summary>
+            <div class="faq-body">The MP4 background uses muted autoplay with a poster fallback. Browsers with reduced-motion enabled show a static gradient instead of video. On slow connections, the poster image appears while the video loads.</div>
+          </details>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <span>© 2026 Farel Alfareza · VySSH · Apache-2.0 License</span>
+        <div class="footer-links">
+          <a href="https://github.com/fareldev-hub/vyssh" target="_blank" rel="noopener"><i class="fa-brands fa-github"></i> GitHub</a>
+          <a href="https://www.npmjs.com/package/vyssh" target="_blank" rel="noopener"><i class="fa-brands fa-npm"></i> npm</a>
+          <a href="https://fareldev.biz.id" target="_blank" rel="noopener"><i class="fa-solid fa-globe"></i> Website</a>
+          <a href="https://github.com/fareldev-hub/vyssh/blob/main/README.md" target="_blank" rel="noopener"><i class="fa-solid fa-book"></i> README</a>
+        </div>
+      </footer>
+
+    </div>
+  </main>
+</div>
+
+<button class="to-top" id="toTop" type="button" aria-label="Back to top">
+  <i class="fa-solid fa-arrow-up"></i>
+</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Syntax highlighting
+  if (window.hljs) {
+    window.hljs.highlightAll();
+  }
+
+  // Copy buttons
+  document.querySelectorAll("[data-copy]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var card = btn.closest(".code-card");
+      var code = card ? card.querySelector("code") : null;
+      if (!code) return;
+      var text = code.innerText;
+
+      function done() {
+        btn.classList.add("copied");
+        btn.innerHTML = '<i class="fa-solid fa-check"></i><span>Copied</span>';
+        window.setTimeout(function () {
+          btn.classList.remove("copied");
+          btn.innerHTML = '<i class="fa-solid fa-copy"></i><span>Copy</span>';
+        }, 1600);
+      }
+
+      function fallback() {
+        var area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        try { document.execCommand("copy"); } catch (_) {}
+        document.body.removeChild(area);
+        done();
+      }
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else {
+        fallback();
+      }
+    });
+  });
+
+  // Code tabs (CommonJS / ES Modules)
+  document.querySelectorAll(".tab-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var target = btn.getAttribute("data-tab");
+      document.querySelectorAll(".tab-btn").forEach(function (b) {
+        var active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      document.querySelectorAll(".tab-panel").forEach(function (panel) {
+        panel.classList.toggle("active", panel.id === "tab-" + target);
+      });
+    });
+  });
+
+  // Mobile sidebar
+  var sidebar = document.getElementById("sidebar");
+  var backdrop = document.getElementById("sidebarBackdrop");
+  var menuBtn = document.getElementById("menuBtn");
+
+  function setMenu(open) {
+    if (!sidebar) return;
+    sidebar.classList.toggle("open", open);
+    if (backdrop) backdrop.classList.toggle("show", open);
+    if (menuBtn) {
+      menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      menuBtn.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
+      menuBtn.innerHTML = open
+        ? '<i class="fa-solid fa-xmark"></i>'
+        : '<i class="fa-solid fa-bars"></i>';
+    }
+  }
+
+  if (menuBtn) {
+    menuBtn.addEventListener("click", function () {
+      setMenu(!sidebar.classList.contains("open"));
+    });
+  }
+  if (backdrop) backdrop.addEventListener("click", function () { setMenu(false); });
+  document.querySelectorAll("#sidebar a").forEach(function (link) {
+    link.addEventListener("click", function () { setMenu(false); });
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") setMenu(false);
+  });
+
+  // Scroll progress + back-to-top
+  var progress = document.getElementById("scrollProgress");
+  var toTop = document.getElementById("toTop");
+  var ticking = false;
+
+  function onScroll() {
+    if (ticking) return;
+    ticking = true;
+    window.requestAnimationFrame(function () {
+      var doc = document.documentElement;
+      var max = doc.scrollHeight - window.innerHeight;
+      var ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+      if (progress) progress.style.transform = "scaleX(" + ratio + ")";
+      if (toTop) toTop.classList.toggle("visible", window.scrollY > 620);
+      ticking = false;
+    });
+  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+
+  if (toTop) {
+    toTop.addEventListener("click", function () {
+      window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+    });
+  }
+
+  // Scrollspy
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll("#sideNav a[href^='#']"));
+  var sections = navLinks.map(function (link) {
+    return document.getElementById(link.getAttribute("href").slice(1));
+  }).filter(Boolean);
+
+  function setActive(id) {
+    navLinks.forEach(function (link) {
+      link.classList.toggle("active", link.getAttribute("href") === "#" + id);
+    });
+  }
+
+  if ("IntersectionObserver" in window && sections.length) {
+    var spy = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) setActive(entry.target.id);
+      });
+    }, { rootMargin: "-18% 0px -68% 0px", threshold: 0 });
+    sections.forEach(function (section) { spy.observe(section); });
+  }
+
+  // Reveal on scroll
+  var revealEls = document.querySelectorAll(".reveal");
+  if (reduceMotion || !("IntersectionObserver" in window)) {
+    revealEls.forEach(function (el) { el.classList.add("in"); });
+  } else {
+    var revealObserver = new IntersectionObserver(function (entries, observer) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add("in");
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.1, rootMargin: "0px 0px -6% 0px" });
+    revealEls.forEach(function (el) { revealObserver.observe(el); });
+  }
+
+  // Live clock
+  function two(n) { return String(n).padStart(2, "0"); }
+  function updateClock() {
+    var el = document.getElementById("heroClock");
+    if (!el) return;
+    var now = new Date();
+    el.textContent = two(now.getHours()) + ":" + two(now.getMinutes()) + ":" + two(now.getSeconds());
+  }
+  updateClock();
+  window.setInterval(updateClock, 1000);
+
+  // Background video respects reduced motion
+  var video = document.querySelector(".bg-video");
+  if (video && reduceMotion) {
+    try { video.pause(); } catch (_) {}
+  }
+
+  // Animated dashboard preview (purely illustrative)
+  var heroCpu = document.getElementById("heroCpuVal");
+  var heroRam = document.getElementById("heroRamVal");
+  var heroNet = document.getElementById("heroNetVal");
+  var heroCpuBar = document.getElementById("heroCpuBar");
+  var heroRamBar = document.getElementById("heroRamBar");
+  var heroNetBar = document.getElementById("heroNetBar");
+  var mockCpu = document.getElementById("mockCpu");
+  var mockRam = document.getElementById("mockRam");
+  var mockSessions = document.getElementById("mockSessions");
+  var activityBars = document.querySelectorAll("#activityBars span");
+
+  function rand(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+  function tickPreview() {
+    var cpu = rand(24, 78);
+    var ram = rand(42, 82);
+    var net = (rand(5, 32) / 10).toFixed(1);
+    var netPct = Math.min(96, Math.round(Number(net) * 18));
+
+    if (heroCpu) heroCpu.textContent = cpu + "%";
+    if (heroRam) heroRam.textContent = ram + "%";
+    if (heroNet) heroNet.textContent = net + "M";
+    if (heroCpuBar) heroCpuBar.style.width = cpu + "%";
+    if (heroRamBar) heroRamBar.style.width = ram + "%";
+    if (heroNetBar) heroNetBar.style.width = netPct + "%";
+
+    var mcpu = Math.max(15, Math.min(95, cpu + rand(-8, 8)));
+    var mram = Math.max(20, Math.min(95, ram + rand(-5, 5)));
+    if (mockCpu) mockCpu.textContent = String(mcpu);
+    if (mockRam) mockRam.textContent = String(mram);
+    if (mockSessions) mockSessions.textContent = String(rand(4, 11));
+    activityBars.forEach(function (bar) {
+      bar.style.setProperty("--h", rand(26, 94) + "%");
+    });
+  }
+
+  if (!reduceMotion) {
+    tickPreview();
+    window.setInterval(tickPreview, 2400);
+  }
+})();
+</script>
+</body>
+</html>
