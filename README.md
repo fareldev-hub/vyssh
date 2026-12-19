@@ -24,10 +24,9 @@
 VySSH is a local management hub for one or many SSH servers. It keeps SSH connections alive, gives the browser a terminal and file manager, exposes port and tunnel controls, and runs noVNC remote desktop through an SSH forward. The dashboard also visualizes server uptime, CPU, connection history, public IP locations, and network activity.
 
 <p align="center">
-  <video controls playsinline preload="metadata">
-    <source src="public/vyssh.mp4" type="video/mp4" />
-    <a href="public/vyssh.mp4">Play the VySSH demo video</a>
-  </video>
+  <a href="https://cdn.jsdelivr.net/gh/fareldev-hub/vyssh@main/public/vyssh.mp4">
+    <img src="public/thumbnail.png" width="92%" alt="Play the VySSH demo video with sound" />
+  </a>
 </p>
 
 ## Highlights
