@@ -1,4 +1,6 @@
 
+const { StringDecoder } = require("string_decoder");
+
 const MAX_BUFFER_CHARS = 150000;
 
 class TerminalSession {
@@ -39,9 +41,10 @@ class TerminalSession {
         this.createdAt = Date.now();
         this.shellPids = [];
 
+        const decoder = new StringDecoder("utf8");
         const onData = (chunk) => {
           if (this.stream !== stream) return;
-          const text = chunk.toString("utf8");
+          const text = decoder.write(chunk).replace(/\r\r\n/g, "\r\n");
           this.push(text);
           this.broadcast(text);
         };
@@ -49,7 +52,14 @@ class TerminalSession {
         stream.on("data", onData);
         if (stream.stderr) stream.stderr.on("data", onData);
 
-        const onEnd = () => this.handleEnd(stream);
+        const onEnd = () => {
+          const tail = decoder.end();
+          if (tail) {
+            this.push(tail);
+            this.broadcast(tail);
+          }
+          this.handleEnd(stream);
+        };
         stream.on("close", onEnd);
         stream.on("exit", onEnd);
         stream.on("error", (err) => {

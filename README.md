@@ -24,9 +24,10 @@
 VySSH is a local management hub for one or many SSH servers. It keeps SSH connections alive, gives the browser a terminal and file manager, exposes port and tunnel controls, and runs noVNC remote desktop through an SSH forward. The dashboard also visualizes server uptime, CPU, connection history, public IP locations, and network activity.
 
 <p align="center">
-  <a href="public/thumbnail.png">
-    <img src="public/thumbnail.png" width="72%" alt="VySSH dashboard preview" />
-  </a>
+  <video controls playsinline preload="metadata">
+    <source src="public/vyssh.mp4" type="video/mp4" />
+    <a href="public/vyssh.mp4">Play the VySSH demo video</a>
+  </video>
 </p>
 
 ## Highlights
@@ -41,9 +42,6 @@ VySSH is a local management hub for one or many SSH servers. It keeps SSH connec
 | GeoDash | Silver/black world map, animated SSH links, country distribution, host uptime, and status history |
 | Metrics | Persisted CPU, connection signal, and uptime history per SSH host |
 | Security | Optional login gate, API key support, masked credentials, and local configuration storage |
-| Routes | Dedicated browser routes for Terminal, GeoDash, Desktop, Files, Logs, Settings, Environment, and Ports |
-
-
 ### Requirements
 
 - Node.js 22 or newer

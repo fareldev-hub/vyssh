@@ -261,9 +261,18 @@ class SSHManager {
           term: options.term || "xterm-256color",
           cols: options.cols || 80,
           rows: options.rows || 24,
+          modes: {
+            echo: 1,
+            icanon: 1,
+            isig: 1,
+          },
         },
         (err, stream) => {
           if (err) return reject(err);
+          try {
+            stream.write("export TERM=xterm-256color COLORTERM=truecolor\r");
+            stream.write(`stty cols ${options.cols || 80} rows ${options.rows || 24} 2>/dev/null\r`);
+          } catch (_) {}
           resolve(stream);
         }
       );

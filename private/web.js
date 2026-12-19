@@ -1244,7 +1244,6 @@
       setTermStatus('Connecting...', '#f59e0b');
       socket.onopen = () => {
         if (ws !== socket) return;
-        try { term.reset(); } catch (_) {}
         setTermStatus('', '#e5e5e5');
         fitTerminal();
         if ($('panel-status').classList.contains('active') && !touchQuery.matches) term.focus();
@@ -1252,6 +1251,7 @@
       socket.onmessage = (e) => {
         if (ws !== socket) return;
         const message = typeof e.data === 'string' ? e.data : '';
+        if (!message) return;
         if (message.includes('[SSH ERROR]') || message.includes('[SSH] Not configured') || isSshNotConnected(message)) lastTermError = message.replace(/\r?\n/g, ' ').trim();
         term.write(message);
       };

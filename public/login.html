@@ -41,6 +41,13 @@
     animation:cardIn .45s cubic-bezier(.2,.7,.3,1) both;
   }
   @keyframes cardIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+  .login-card.login-success{animation:loginSuccessBounceOut .46s cubic-bezier(.2,.75,.25,1) both;pointer-events:none}
+  @keyframes loginSuccessBounceOut{
+    0%{transform:none;filter:none}
+    38%{transform:scale(.94) translateY(2px);filter:brightness(1.08)}
+    68%{transform:scale(.985) translateY(-3px)}
+    100%{transform:scale(.78) translateY(12px);opacity:.18;filter:blur(2px)}
+  }
 
   .brand{display:flex;align-items:center;gap:.6rem;letter-spacing:.16em;font-size:.7rem;font-weight:700;color:#a5a5b2;text-transform:uppercase}
   .brand-mark{width:26px;height:26px;display:block;border-radius:50%}
@@ -85,7 +92,7 @@
 
   noscript p{color:#9d9daa;font-size:.85rem;margin:.75rem 0}
   @media (max-width:420px){.login-card{padding:1.6rem 1.25rem 1.25rem}}
-  @media (prefers-reduced-motion:reduce){.login-card{animation:none}.err.show{animation:none}}
+  @media (prefers-reduced-motion:reduce){.login-card{animation:none}.err.show{animation:none}.login-card.login-success{animation-duration:.12s}}
 </style>
 </head>
 <body>
@@ -126,6 +133,7 @@
     var btnText = document.getElementById('btnText');
     var busy = false;
     var unlocked = false;
+    var loginCard = document.querySelector('.login-card');
 
     function redirectHome() { location.replace('/'); }
 
@@ -182,7 +190,12 @@
           btn.classList.remove('loading');
           btnText.textContent = 'Opening dashboard';
           btn.disabled = true;
-          if (window.Swal) {
+          if (loginCard) loginCard.classList.add('login-success');
+          var showSuccess = function () {
+            if (!window.Swal) {
+              setTimeout(redirectHome, 700);
+              return;
+            }
             Swal.fire({
               icon: 'success',
               title: 'Login successful',
@@ -195,9 +208,8 @@
               background: '#19191e',
               color: '#f4f4f6'
             }).then(function () { redirectHome(); });
-          } else {
-            setTimeout(redirectHome, 700);
-          }
+          };
+          setTimeout(showSuccess, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 120 : 460);
           return;
         }
         showError('Incorrect password. Try again.');
