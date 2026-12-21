@@ -818,26 +818,6 @@
     border-radius: var(--radius);
     background: var(--panel);
   }
-  .video-shell { position: relative; }
-  .video-play {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    width: 62px;
-    height: 62px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, .25);
-    background: rgba(8, 9, 12, .8);
-    color: #fff;
-    font-size: 17px;
-    cursor: pointer;
-    transition: background .18s, opacity .2s;
-  }
-  .video-play:hover { background: rgba(22, 25, 34, .95); }
-  .video-play.is-hidden { opacity: 0; pointer-events: none; }
   .video-frame video {
     display: block;
     width: 100%;

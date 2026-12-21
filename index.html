@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
-<link rel="stylesheet" href="public/docs.css" />
+<link rel="stylesheet" href="docs/docs.css" />
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -134,15 +134,10 @@
           <p>A short walkthrough of the dashboard, host connections, and terminal. The video only loads when you press play.</p>
         </div>
         <figure class="video-frame">
-          <div class="video-shell">
-            <video id="demoVideo" preload="metadata" playsinline poster="public/video-poster.jpg" width="1920" height="1080">
-              <source src="public/vyssh.mp4" type="video/mp4" />
-              Your browser does not support the video tag. <a href="public/vyssh.mp4">Download the demo video</a>.
-            </video>
-            <button class="video-play" type="button" data-play-demo aria-label="Play VySSH demo video">
-              <i class="fa-solid fa-play" aria-hidden="true"></i>
-            </button>
-          </div>
+          <video controls preload="metadata" playsinline poster="docs/video-poster.jpg" width="1920" height="1080">
+            <source src="public/vyssh.mp4" type="video/mp4" />
+            Your browser does not support the video tag. <a href="public/vyssh.mp4">Download the demo video</a>.
+          </video>
           <figcaption class="video-cap"><span>VySSH</span><span>36s</span></figcaption>
         </figure>
       </section>
@@ -806,6 +801,6 @@ vyssh uninstall</code></pre>
 </button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-<script src="public/docs.js"></script>
+<script src="docs/docs.js"></script>
 </body>
 </html>

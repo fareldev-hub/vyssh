@@ -61,19 +61,6 @@
     });
   });
 
-  // Demo video play overlay
-  var demoVideo = document.getElementById("demoVideo");
-  var demoPlay = document.querySelector("[data-play-demo]");
-  if (demoVideo && demoPlay) {
-    demoPlay.addEventListener("click", function () {
-      var attempt = demoVideo.play();
-      if (attempt && attempt.catch) attempt.catch(function () {});
-    });
-    demoVideo.addEventListener("play", function () { demoPlay.classList.add("is-hidden"); });
-    demoVideo.addEventListener("pause", function () { demoPlay.classList.remove("is-hidden"); });
-    demoVideo.addEventListener("ended", function () { demoPlay.classList.remove("is-hidden"); });
-  }
-
   // Mobile sidebar
   var sidebar = document.getElementById("sidebar");
   var backdrop = document.getElementById("sidebarBackdrop");
